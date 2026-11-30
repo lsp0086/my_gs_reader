@@ -14,6 +14,10 @@ import 'package:gs_reader/widgets/ink_toast.dart';
 import 'package:gs_reader/widgets/poem_tile.dart';
 import 'package:provider/provider.dart';
 
+/// 头部浮岛总高度：标题行 56（10+40+6）+ 搜索栏 54（4+40+10）。
+/// 列表层依此让位，静止态与改动前逐像素一致。
+const double _kHeaderHeight = 110;
+
 class PoetryTab extends StatefulWidget {
   const PoetryTab({super.key});
 
@@ -82,50 +86,71 @@ class _PoetryTabState extends State<PoetryTab> {
 
     return SafeArea(
       bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          // 头部：标题 + 随机一首。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 10, 12, 6),
-            child: Row(
-              children: [
-                const Text('诗文',
-                    style: TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 6,
-                        fontFamilyFallback: kSerifFallback)),
-                const Spacer(),
-                InkWell(
-                  onTap: () {
-                    final poem = reader.randomPoem();
-                    Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => PoemDetailPage.fromIndex(poem.index)));
-                  },
-                  customBorder: const CircleBorder(),
-                  child: const Tooltip(
-                    message: '随机一首',
-                    child: SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: Icon(Icons.shuffle_outlined,
-                          size: 21, color: InkColors.inkSoft),
+          // 列表层：让出头部浮岛高度，静止态不被遮挡。
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.only(top: _kHeaderHeight),
+              child: querying ? _buildSearchResults() : _buildCollections(reader),
+            ),
+          ),
+          // 头部浮岛（绘于列表上层）：诗文标题 + 搜索栏。
+          // 底部垫与根背景同色的不透明底色：列表项上滚越过其下边缘时被遮挡，
+          // 不再从标题/搜索栏“透过去”。
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ColoredBox(
+              color: InkColors.paper,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 头部：标题 + 随机一首。
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 10, 12, 6),
+                    child: Row(
+                      children: [
+                        const Text('诗文',
+                            style: TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 6,
+                                fontFamilyFallback: kSerifFallback)),
+                        const Spacer(),
+                        InkWell(
+                          onTap: () {
+                            final poem = reader.randomPoem();
+                            Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) =>
+                                    PoemDetailPage.fromIndex(poem.index)));
+                          },
+                          customBorder: const CircleBorder(),
+                          child: const Tooltip(
+                            message: '随机一首',
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Icon(Icons.shuffle_outlined,
+                                  size: 21, color: InkColors.inkSoft),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                    child: InkSearchField(
+                      controller: _searchCtrl,
+                      onChanged: _onQueryChanged,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-            child: InkSearchField(
-              controller: _searchCtrl,
-              onChanged: _onQueryChanged,
-            ),
-          ),
-          Expanded(
-            child: querying ? _buildSearchResults() : _buildCollections(reader),
           ),
         ],
       ),
