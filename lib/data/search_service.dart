@@ -1,0 +1,201 @@
+/// 搜索服务：标题/作者即时搜索（毫秒级）+ 全文搜索（isolate 扫描）。
+///
+/// 归一化空间：语料标题在打包时已按 S2T.normalize 归一化（繁→简、ASCII 小写），
+/// 查询词同样归一化后在大字符串上做子串匹配；全文搜索额外展开繁体变体。
+library;
+
+import 'dart:convert';
+import 'dart:io' show ZLibCodec;
+import 'dart:isolate' show Isolate, TransferableTypedData;
+import 'dart:typed_data';
+
+import 'package:gs_reader/data/gspk_format.dart';
+import 'package:gs_reader/data/gspk_reader.dart';
+import 'package:gs_reader/data/native_crypto.dart';
+import 'package:gs_reader/data/s2t.dart';
+
+class SearchHit {
+  SearchHit(this.index, {this.titleHit = false, this.authorHit = false});
+  final int index;
+  final bool titleHit;
+  final bool authorHit;
+}
+
+class SearchService {
+  SearchService(this._reader, this._s2t);
+
+  final GspkReader _reader;
+  final S2T _s2t;
+
+  /// 即时搜索：标题/作者子串匹配，返回标题命中在前、作者命中在后的列表。
+  List<SearchHit> quickSearch(String query, {int limit = 120}) {
+    final norm = _s2t.normalize(query.trim());
+    if (norm.isEmpty) return const [];
+    final meta = _readerMeta();
+    final hits = <SearchHit>[];
+    final seen = <int>{};
+
+    // 标题：在归一化标题大字符串上反复定位。
+    var from = 0;
+    while (hits.length < limit) {
+      final p = meta.normTitles.indexOf(norm, from);
+      if (p < 0) break;
+      from = p + norm.length;
+      final i = _itemForPrefixPos(meta.titleUtf16Prefix, p);
+      if (i >= 0 && seen.add(i)) {
+        hits.add(SearchHit(i, titleHit: true));
+      }
+    }
+    // 作者。
+    from = 0;
+    while (hits.length < limit) {
+      final p = meta.normAuthors.indexOf(norm, from);
+      if (p < 0) break;
+      from = p + norm.length;
+      final id = _itemForPrefixPos(meta.authorUtf16Prefix, p);
+      if (id < 0) continue;
+      for (final i in _reader.authorIndex[id]) {
+        if (hits.length >= limit) break;
+        if (seen.add(i)) hits.add(SearchHit(i, authorHit: true));
+      }
+    }
+    return hits;
+  }
+
+  /// 全文搜索：isolate 内按 chunk 解压扫描正文，返回条目下标列表。
+  Future<List<int>> fullTextSearch(String query, {int limit = 80}) async {
+    final norm = _s2t.normalize(query.trim());
+    if (norm.length < 2) return const []; // 全文检索至少两字
+    final variants = <String>{norm, _s2t.toTraditional(norm)}..removeWhere((s) => s.isEmpty);
+    final args = _FullTextArgs(
+      transferable: TransferableTypedData.fromList([_readerBytes]),
+      variants: variants.toList(),
+      textOffs: _readerMeta().textOffs,
+      textLens: _readerMeta().textLens,
+      chunkTable: _readerMeta().chunkTable,
+      chunkSize: _readerMeta().chunkSize,
+      encrypted: _reader.encrypted,
+      salt: _reader.packSalt,
+      limit: limit,
+    );
+    return Isolate.run(() => _scanFullText(args));
+  }
+
+  // ---- 内部 ----
+
+  Uint8List get _readerBytes => _reader.bytesForSearch;
+
+  ParsedMeta _readerMeta() => _reader.meta;
+
+  /// UTF-16 位置 → 所属条目下标（前缀二分）。
+  static int _itemForPrefixPos(Uint32List prefix, int pos) {
+    var lo = 0, hi = prefix.length - 1, ans = -1;
+    while (lo <= hi) {
+      final mid = (lo + hi) >> 1;
+      if (prefix[mid] <= pos) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  }
+}
+
+class _FullTextArgs {
+  _FullTextArgs({
+    required this.transferable,
+    required this.variants,
+    required this.textOffs,
+    required this.textLens,
+    required this.chunkTable,
+    required this.chunkSize,
+    required this.encrypted,
+    required this.salt,
+    required this.limit,
+  });
+  final TransferableTypedData transferable;
+  final List<String> variants;
+  final Uint32List textOffs;
+  final Uint32List textLens;
+  final Uint64List chunkTable;
+  final int chunkSize;
+  final bool encrypted;
+  final Uint8List salt;
+  final int limit;
+}
+
+/// isolate 入口：顺序解压 chunk，粗筛（chunk 级 contains）后精查（条目级）。
+/// 注意：textOffs/textLens 均为字节偏移；chunk 边界运算留在字节空间，
+/// 字符串匹配仅在解码后的完整条目文本上进行。
+List<int> _scanFullText(_FullTextArgs args) {
+  final bytes = args.transferable.materialize().asUint8List();
+  final offs = args.textOffs;
+  final lens = args.textLens;
+  final n = offs.length;
+  final results = <int>[];
+  final chunkBytesCache = <int, Uint8List>{};
+
+  Uint8List chunkBytes(int c) {
+    final cached = chunkBytesCache[c];
+    if (cached != null) return cached;
+    final off = args.chunkTable[c];
+    final bd = ByteData.sublistView(bytes, off);
+    final len0 = bd.getUint32(0, Endian.little);
+    // v2: [blobLen][uncompLen][nonce|AES-CTR(zlib)|tag]；v1: [compLen][uncompLen][zlib]
+    final compressed = args.encrypted
+        ? NativeCrypto.decrypt(
+            args.salt, Uint8List.sublistView(bytes, off + 8, off + 8 + len0))
+        : Uint8List.fromList(bytes.sublist(off + 8, off + 8 + len0));
+    final raw = Uint8List.fromList(ZLibCodec().decode(compressed));
+    if (chunkBytesCache.length >= 4) {
+      chunkBytesCache.remove(chunkBytesCache.keys.first);
+    }
+    chunkBytesCache[c] = raw;
+    return raw;
+  }
+
+  String itemText(int i) {
+    final start = offs[i];
+    final end = start + lens[i];
+    final size = args.chunkSize;
+    final first = start ~/ size;
+    final last = (end - 1) ~/ size;
+    final buf = BytesBuilder(copy: false);
+    for (var c = first; c <= last; c++) {
+      final cStart = c * size;
+      final raw = chunkBytes(c);
+      final from = start > cStart ? start - cStart : 0;
+      final to = end < cStart + raw.length ? end - cStart : raw.length;
+      buf.add(raw.sublist(from, to));
+    }
+    return utf8.decode(buf.takeBytes());
+  }
+
+  var ptr = 0;
+  for (var c = 0; c < args.chunkTable.length; c++) {
+    final raw = chunkBytes(c);
+    final cStart = c * args.chunkSize;
+    final cEnd = cStart + raw.length;
+    // 粗筛：chunk 按 256KB 字节边界切割，两端可能截断多字节字符，
+    // 用 allowMalformed 容忍边界残缺；精确匹配在条目级（合法字符范围）完成。
+    final coarse = utf8.decode(raw, allowMalformed: true);
+    if (!args.variants.any(coarse.contains)) continue;
+    while (ptr < n && offs[ptr] + lens[ptr] <= cStart) {
+      ptr++;
+    }
+    var j = ptr;
+    while (j < n && offs[j] < cEnd) {
+      if (offs[j] + lens[j] > cStart) {
+        final text = itemText(j);
+        if (args.variants.any(text.contains)) {
+          results.add(j);
+          if (results.length >= args.limit) return results;
+        }
+      }
+      j++;
+    }
+  }
+  return results;
+}

@@ -1,0 +1,24 @@
+# 参考配置。两种用法：
+#   A) 直接在本文件夹部署：填入 database_id 后 `npx wrangler deploy`；
+#   B) 替换 hello world 项目：只需把 [vars] 与 [[d1_databases]] 合并进它的
+#      wrangler.toml（binding 名必须为 DB），src 用本文件夹 src/worker.js 覆盖。
+# secrets 不写在这里：npx wrangler secret put JWT_SECRET / RESEND_API_KEY
+
+name = "user-asset-api"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# 发件人，格式 "名称 <邮箱>"。MailSend 模式：填你已验证的发件邮箱。
+MAIL_FROM = "古诗阅读器 <send@send.my-gscd.de5.net>"
+# SMTP 服务器（MailSend 默认值，可省）
+SMTP_HOST = "relay.mailsenpai.com"
+SMTP_PORT = "2525"
+EHLO_DOMAIN = "my-gscd.de5.net"
+# PBKDF2 迭代次数。免费版若部署后登录/注册报 1102（CPU 超限），降为 "30000"。
+PW_ITERATIONS = "100000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "user-asset-db"
+database_id = "填你的 database_id（npx wrangler d1 list 可查）"

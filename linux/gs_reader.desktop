@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=古诗词典
+Name[en]=古诗词典
+GenericName=古诗搜索阅读器
+GenericName[en]=Classical Chinese Poetry Reader
+Comment=简约水墨风的古诗搜索阅读器
+Comment[en]=A minimal ink-wash style poetry search & reader
+Exec=gs_reader
+Icon=com.gsreader.gs_reader
+Terminal=false
+Categories=Education;Literature;Languages;
+Keywords=poetry;poem;古诗;诗词;阅读器;
+StartupWMClass=com.gsreader.gs_reader

@@ -1,0 +1,60 @@
+name: gs_reader
+description: "古诗搜索阅读器 —— 固定 9:16 竖屏，简约水墨风。"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  ffi: ^2.1.0
+
+  provider: ^6.1.2
+  http: ^1.2.2
+  shared_preferences: ^2.3.4
+  sqlite3: ^2.5.0
+  sqlite3_flutter_libs: ^0.5.26
+  path_provider: ^2.1.5
+  file_selector: ^1.0.3
+  window_manager: ^0.4.3
+  share_plus: ^10.1.2
+  flutter_svg: ^2.0.0 # 应用图标（assets/gs_reader_icon.svg）在应用内渲染
+  cryptography: ^2.7.0 # lib/remote 口令加密（PBKDF2 + AES-GCM），远程备份私有代码依赖
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+  crypto: ^3.0.6
+  flutter_launcher_icons: ^0.14.0 # 全渠道启动图标生成（dart run flutter_launcher_icons）
+
+# 启动图标：源图与各渠道变体在 tool/icon/（不入 flutter assets）。
+# 改图标后：改 assets/gs_reader_icon.svg → 渲染变体 → 重跑 dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: "tool/icon/gs_reader_icon_1024.png"
+  android: "ic_launcher"
+  adaptive_icon_background: "tool/icon/gs_reader_icon_bg_1024.png" # 纸色渐变满幅底
+  adaptive_icon_foreground: "tool/icon/gs_reader_icon_fg_1024.png" # 书卷 motif（66/108 安全区内）
+  adaptive_icon_monochrome: "tool/icon/gs_reader_icon_fg_1024.png" # Android 13+ 主题图标剪影
+  ios: true
+  remove_alpha_ios: true
+  image_path_ios: "tool/icon/gs_reader_icon_ios_1024.png" # 满幅方角（iOS 禁透明）
+  macos:
+    generate: true
+    image_path: "tool/icon/gs_reader_icon_macos_1024.png" # Big Sur 边距变体
+  windows:
+    generate: true
+    image_path: "tool/icon/gs_reader_icon_1024.png"
+    icon_size: 48 # ico 内最小尺寸档
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/

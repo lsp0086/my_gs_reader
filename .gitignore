@@ -1,0 +1,61 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/dist/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# ---- 私有：真正敏感的部分 ----
+# 以下内容存放于相邻私有仓库 ../my_gs_reader-private（GitHub private），
+# 本仓库只保留指向它的软链（scripts/link_private.sh 重建），故一律忽略。
+
+# GSPK 主密钥载体：native C 源码软链（真实源码与内嵌主密钥在私有仓库，不公开）
+/native
+# 远程备份服务端真实地址（公开模板见 lib/remote/server_config.example.dart）
+/lib/remote/server_config.dart
+# Cloudflare 本地密钥文件
+cloudflare/.dev.vars
+# server 工具编译产物（源码 server/gs_tool.c 已公开）
+/server/gs_tool
+# 本地截图
+/.screenshots/
