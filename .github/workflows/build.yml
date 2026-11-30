@@ -20,9 +20,23 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: false
-      # server_config.dart 含私有服务地址，不入库：用公开模板生成占位文件保证可编译
+      # server_config.dart 含私有服务地址，不入库：已存在（本地软链）则跳过；
+      # CI 上用 Secret SERVER_BASE_URL 生成真实地址；未配置则退回公开模板
+      # （可编译，但远程登录/备份不可用——占位域名必然超时）
       - name: 准备远程配置模板
-        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+        env:
+          SERVER_BASE_URL: ${{ secrets.SERVER_BASE_URL }}
+        run: |
+          if [ -f lib/remote/server_config.dart ]; then
+            echo "使用已存在的 server_config.dart"
+            exit 0
+          fi
+          if [ -n "$SERVER_BASE_URL" ]; then
+            printf "const String kServerBaseUrl = '%s';\n" "$SERVER_BASE_URL" > lib/remote/server_config.dart
+          else
+            echo "::warning::未配置仓库 Secret SERVER_BASE_URL：退回公开模板，产物的远程登录/备份将超时不可用"
+            cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+          fi
       # 私有仓库（native C 源码 + 内嵌 GSPK 主密钥，GitHub 上为 private）：
       # 用 PRIVATE_REPO_TOKEN 拉取到 private/，再软链 native 供 pod install / build.sh 使用
       - name: 拉取私有仓库
@@ -50,9 +64,23 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: false
-      # server_config.dart 含私有服务地址，不入库：用公开模板生成占位文件保证可编译
+      # server_config.dart 含私有服务地址，不入库：已存在（本地软链）则跳过；
+      # CI 上用 Secret SERVER_BASE_URL 生成真实地址；未配置则退回公开模板
+      # （可编译，但远程登录/备份不可用——占位域名必然超时）
       - name: 准备远程配置模板
-        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+        env:
+          SERVER_BASE_URL: ${{ secrets.SERVER_BASE_URL }}
+        run: |
+          if [ -f lib/remote/server_config.dart ]; then
+            echo "使用已存在的 server_config.dart"
+            exit 0
+          fi
+          if [ -n "$SERVER_BASE_URL" ]; then
+            printf "const String kServerBaseUrl = '%s';\n" "$SERVER_BASE_URL" > lib/remote/server_config.dart
+          else
+            echo "::warning::未配置仓库 Secret SERVER_BASE_URL：退回公开模板，产物的远程登录/备份将超时不可用"
+            cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+          fi
       # 私有仓库（native C 源码 + 内嵌 GSPK 主密钥，GitHub 上为 private）：
       # 用 PRIVATE_REPO_TOKEN 拉取到 private/，再软链 native 供 pod install / build.sh 使用
       - name: 拉取私有仓库
@@ -90,9 +118,23 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: false
-      # server_config.dart 含私有服务地址，不入库：用公开模板生成占位文件保证可编译
+      # server_config.dart 含私有服务地址，不入库：已存在（本地软链）则跳过；
+      # CI 上用 Secret SERVER_BASE_URL 生成真实地址；未配置则退回公开模板
+      # （可编译，但远程登录/备份不可用——占位域名必然超时）
       - name: 准备远程配置模板
-        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+        env:
+          SERVER_BASE_URL: ${{ secrets.SERVER_BASE_URL }}
+        run: |
+          if [ -f lib/remote/server_config.dart ]; then
+            echo "使用已存在的 server_config.dart"
+            exit 0
+          fi
+          if [ -n "$SERVER_BASE_URL" ]; then
+            printf "const String kServerBaseUrl = '%s';\n" "$SERVER_BASE_URL" > lib/remote/server_config.dart
+          else
+            echo "::warning::未配置仓库 Secret SERVER_BASE_URL：退回公开模板，产物的远程登录/备份将超时不可用"
+            cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+          fi
       # 私有仓库（native C 源码 + 内嵌 GSPK 主密钥，GitHub 上为 private）：
       # 用 PRIVATE_REPO_TOKEN 拉取到 private/，再软链 native 供 pod install / build.sh 使用
       - name: 拉取私有仓库
@@ -138,9 +180,23 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: false
-      # server_config.dart 含私有服务地址，不入库：用公开模板生成占位文件保证可编译
+      # server_config.dart 含私有服务地址，不入库：已存在（本地软链）则跳过；
+      # CI 上用 Secret SERVER_BASE_URL 生成真实地址；未配置则退回公开模板
+      # （可编译，但远程登录/备份不可用——占位域名必然超时）
       - name: 准备远程配置模板
-        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+        env:
+          SERVER_BASE_URL: ${{ secrets.SERVER_BASE_URL }}
+        run: |
+          if [ -f lib/remote/server_config.dart ]; then
+            echo "使用已存在的 server_config.dart"
+            exit 0
+          fi
+          if [ -n "$SERVER_BASE_URL" ]; then
+            printf "const String kServerBaseUrl = '%s';\n" "$SERVER_BASE_URL" > lib/remote/server_config.dart
+          else
+            echo "::warning::未配置仓库 Secret SERVER_BASE_URL：退回公开模板，产物的远程登录/备份将超时不可用"
+            cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+          fi
       # 私有仓库（native C 源码 + 内嵌 GSPK 主密钥，GitHub 上为 private）：
       # 用 PRIVATE_REPO_TOKEN 拉取到 private/，再软链 native 供 pod install / build.sh 使用
       - name: 拉取私有仓库

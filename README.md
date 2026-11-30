@@ -70,6 +70,11 @@ CI 用仓库 Secret `PRIVATE_REPO_TOKEN`（对私有仓库 `contents:read` 的 f
 `github.repository_owner` 推导）。**维护私有代码 = 在私有仓库正常 commit/push**，本仓库无
 感知，下次 CI 自动生效。
 
+CI 另需仓库 Secret `SERVER_BASE_URL`（远程备份服务端地址，即私有仓库 `server_config.dart`
+里 `kServerBaseUrl` 的值）。workflow 构建时用它生成 `server_config.dart`，**产物的远程
+登录 / 备份才能用**；未配置时退回公开模板 `server_config.example.dart`（占位假域名，
+可编译但登录必然 15s 超时，日志有 warning）。本地开发不受影响（本地用软链的真实文件）。
+
 ## 开发运行
 
 ```bash
