@@ -37,9 +37,19 @@ iOS 脚本要求 Xcode 已登录签名（工程已配 `DEVELOPMENT_TEAM`），�
 
 ## GitHub Actions
 
-`.github/workflows/build.yml`：push / PR 自动触发 `flutter test`，并产出
-macOS `.app` 压缩包与 iOS 免签名 `.ipa`（Actions 页面下载，用 Apple Configurator /
-AltStore 等侧载；macOS 包首次打开需 `xattr -dr com.apple.quarantine <app>` 去隔离）。
+`.github/workflows/build.yml`：一个 workflow 编译全平台产物（push / PR / 手动触发）：
+
+| Job | 环境 | 产物（Actions 页面下载） |
+| --- | --- | --- |
+| test | ubuntu | `flutter test` 单测 |
+| macOS Release | macos-latest | `.app` 压缩包（首次打开需 `xattr -dr com.apple.quarantine <app>` 去隔离） |
+| iOS Release | macos-latest | 免签名 `.ipa`（Apple Configurator / AltStore 等侧载） |
+| Android Release | ubuntu-latest | `app-release.apk`（debug 签名，可直接侧载安装） |
+| Linux Release | ubuntu-latest | `bundle/` 目录（解压后运行 `bundle/gs_reader`） |
+| Windows Release | windows-latest | `Release/` 目录（含 `gs_reader.exe` 与 `gs_crypto.dll`） |
+
+Android 各 ABI 的 `libgs_crypto.so`（NDK 交叉编译）与 Windows 的 `gs_crypto.dll`、
+Linux 的 `libgs_crypto.so` 均由 CI 在构建前从私有 native 源码编译并置入对应位置。
 
 ### 私有仓库（native 源码 + 部署配置）
 

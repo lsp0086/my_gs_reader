@@ -120,3 +120,161 @@ jobs:
         with:
           name: gs_reader-ios-unsigned
           path: gs_reader-ios-unsigned.ipa
+
+  android:
+    name: Android Release (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: false
+      # server_config.dart 含私有服务地址，不入库：用公开模板生成占位文件保证可编译
+      - name: 准备远程配置模板
+        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+      # 私有仓库（native C 源码 + 内嵌 GSPK 主密钥，GitHub 上为 private）：
+      # 用 PRIVATE_REPO_TOKEN 拉取到 private/，再软链 native 供 pod install / build.sh 使用
+      - name: 拉取私有仓库
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          if [ -z "$PRIVATE_REPO_TOKEN" ]; then
+            echo "::error::缺少仓库 Secret PRIVATE_REPO_TOKEN：生成方法见 README「私有仓库」一节。"
+            exit 1
+          fi
+          git clone --depth 1 "https://x-access-token:${PRIVATE_REPO_TOKEN}@github.com/${{ github.repository_owner }}/my_gs_reader-private.git" private
+          ln -sfn private/native native
+          test -s native/gs_crypto.c
+      # NDK 交叉编译 gs_crypto 到各 ABI，gradle 打包 apk 时经 jniLibs 随包
+      - name: 编译 native（Android 各 ABI）
+        run: |
+          NDK="${ANDROID_HOME}/ndk/$(ls "${ANDROID_HOME}/ndk" | sort -V | tail -1)"
+          TC="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            case "$ABI" in
+              arm64-v8a)  TRIPLE=aarch64-linux-android21 ;;
+              armeabi-v7a) TRIPLE=armv7a-linux-androideabi21 ;;
+              x86_64)     TRIPLE=x86_64-linux-android21 ;;
+            esac
+            mkdir -p "android/app/src/main/jniLibs/$ABI"
+            "$TC/${TRIPLE}-clang" -O2 -fPIC -shared \
+              -o "android/app/src/main/jniLibs/$ABI/libgs_crypto.so" \
+              native/gs_crypto.c native/aes.c native/sha256.c
+          done
+          ls -la android/app/src/main/jniLibs/*/
+      # poetry.pack 已入库；缺失说明忘提交，直接失败
+      - name: 校验语料包
+        run: test -s assets/poetry.pack || { echo "assets/poetry.pack 缺失：先运行 dart run tool/poetry_pack/pack.dart 并提交"; exit 1; }
+      - run: flutter pub get
+      # release 签名走 build.gradle.kts 里的 debug 签名配置（未配 keystore），产物可直接侧载安装
+      - run: flutter build apk --release
+      - name: 打包产物
+        run: ls -la build/app/outputs/apk/release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gs_reader-android-release
+          path: build/app/outputs/apk/release/app-release.apk
+
+  linux:
+    name: Linux Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Linux 构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: false
+      - name: 准备远程配置模板
+        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+      - name: 拉取私有仓库
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          if [ -z "$PRIVATE_REPO_TOKEN" ]; then
+            echo "::error::缺少仓库 Secret PRIVATE_REPO_TOKEN：生成方法见 README「私有仓库」一节。"
+            exit 1
+          fi
+          git clone --depth 1 "https://x-access-token:${PRIVATE_REPO_TOKEN}@github.com/${{ github.repository_owner }}/my_gs_reader-private.git" private
+          ln -sfn private/native native
+          test -s native/gs_crypto.c
+      # 编译 host 端 .so，构建后置入 bundle/lib（runner rpath 为 $ORIGIN/lib，直接命中）
+      - name: 编译 native（Linux .so）
+        run: |
+          mkdir -p native/build
+          cc -O2 -fPIC -shared -o native/build/libgs_crypto.so \
+            native/gs_crypto.c native/aes.c native/sha256.c
+      - name: 校验语料包
+        run: test -s assets/poetry.pack || { echo "assets/poetry.pack 缺失：先运行 dart run tool/poetry_pack/pack.dart 并提交"; exit 1; }
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: 置入库并打包产物
+        run: |
+          cp native/build/libgs_crypto.so build/linux/x64/release/bundle/lib/
+          ls -la build/linux/x64/release/bundle/lib/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gs_reader-linux
+          path: build/linux/x64/release/bundle
+
+  windows:
+    name: Windows Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash          # 所有步骤统一用 git-bash：test/ln/cp/$(...) 与 Linux job 同款
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: false
+      - name: 准备远程配置模板
+        run: test -f lib/remote/server_config.dart || cp lib/remote/server_config.example.dart lib/remote/server_config.dart
+      - name: 拉取私有仓库
+        env:
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          if [ -z "$PRIVATE_REPO_TOKEN" ]; then
+            echo "::error::缺少仓库 Secret PRIVATE_REPO_TOKEN：生成方法见 README「私有仓库」一节。"
+            exit 1
+          fi
+          git clone --depth 1 "https://x-access-token:${PRIVATE_REPO_TOKEN}@github.com/${{ github.repository_owner }}/my_gs_reader-private.git" private
+          ln -sfn private/native native
+          test -s native/gs_crypto.c
+      # runner 镜像预装 LLVM（C:\Program Files\LLVM，通常不在 PATH），两级探测取 clang
+      - name: 编译 native（Windows DLL）
+        run: |
+          mkdir -p native/build
+          CLANG="${CC:-}"
+          if [ -z "$CLANG" ]; then
+            if command -v clang >/dev/null 2>&1; then
+              CLANG=clang
+            elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then
+              CLANG="/c/Program Files/LLVM/bin/clang.exe"
+            else
+              echo "::error::未找到 clang：预装 LLVM 路径 C:\\Program Files\\LLVM 不存在"
+              exit 1
+            fi
+          fi
+          "$CLANG" -O2 -shared -o native/build/gs_crypto.dll \
+            native/gs_crypto.c native/aes.c native/sha256.c
+          ls -la native/build/
+      - name: 校验语料包
+        run: test -s assets/poetry.pack || { echo "assets/poetry.pack 缺失：先运行 dart run tool/poetry_pack/pack.dart 并提交"; exit 1; }
+      - run: flutter pub get
+      # flutter build windows 需 VS 工具链（runner 镜像预装 VS2022）；DLL 与 exe 同目录即被 LoadLibrary 命中
+      - run: flutter build windows --release
+      - name: 置入 DLL 并打包产物
+        run: cp native/build/gs_crypto.dll build/windows/x64/runner/Release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gs_reader-windows
+          path: build/windows/x64/runner/Release
