@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 缓存清理：日志/.DS_Store/profraw → build/ → .dart_tool/flutter_build →（可选）全量 .dart_tool / 全局缓存
+# 缓存清理：日志/.DS_Store/profraw → build/（含 Android jniLibs native 编译产物）→ .dart_tool/flutter_build →（可选）全量 .dart_tool / 全局缓存
 # 默认保留 .dart_tool 其余内容（package_config 等），避免 IDE 引用飘红；
 # 与 release_desktop.command 的收尾清理互补，日常缓存瘦身用本脚本。
 # 用法：
@@ -56,10 +56,10 @@ while IFS= read -r f; do collect "$f"; done < <(
     -o -type f \( -name '*.log' -o -name '.DS_Store' -o -name '*.profraw' \) -print
 )
 
-# ---- 2. 项目内构建目录：build / .gradle（跳过 .git）----
+# ---- 2. 项目内构建目录：build / .gradle / jniLibs（Android NDK 交叉编译产物，跳过 .git）----
 while IFS= read -r d; do collect "$d"; done < <(
   find . -name .git -type d -prune \
-    -o -type d \( -name 'build' -o -name '.gradle' \) -print
+    -o -type d \( -name 'build' -o -name '.gradle' -o -name 'jniLibs' \) -print
 )
 
 # ---- 3. .dart_tool：默认只删 flutter_build 等纯构建缓存，保留 package_config ----

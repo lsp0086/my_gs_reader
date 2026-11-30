@@ -59,3 +59,6 @@ cloudflare/.dev.vars
 /server/gs_tool
 # 本地截图
 /.screenshots/
+# Android native 库本地交叉编译产物（编译可能含内嵌主密钥，与 private/native 同策略不公开；
+# CI 的 android job 构建时自行编译到该目录，不入库）
+/android/app/src/main/jniLibs/
