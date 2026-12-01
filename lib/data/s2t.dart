@@ -53,6 +53,14 @@ class S2T {
     return sb.toString();
   }
 
+  /// 是否含有繁体字（映射表键集中的字）。用于查重时优先保留简体名文件。
+  bool hasTraditional(String s) {
+    for (final r in s.runes) {
+      if (_t2s.containsKey(r)) return true;
+    }
+    return false;
+  }
+
   /// 简→繁（取规范繁体），用于全文扫描时展开查询变体。
   String toTraditional(String s) {
     final sb = StringBuffer();

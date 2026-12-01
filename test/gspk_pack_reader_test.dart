@@ -22,6 +22,8 @@ const _s2tSample = '''
 處处
 聞闻
 聲声
+鳥鸟
+橋桥
 ''';
 
 // 语料内容故意让「静夜思」正文跨越多个 256B chunk。
@@ -121,5 +123,49 @@ void main() {
     final poem = reader.randomPoem(seed: 7);
     expect(poem.paragraphs, isNotEmpty);
     expect(utf8.encode(poem.title), isNotEmpty);
+  });
+
+  test('去重：繁简同一首只保留一篇', () {
+    final stats = PackStats();
+    final out = dedupAndSort([
+      CorpusItem('全唐诗', '春曉', '孟浩然', ['春眠不覺曉，處處聞啼鳥。', '夜來風雨聲，花落知多少。']),
+      CorpusItem('宋诗', '春晓', '孟浩然', ['春眠不觉晓，处处闻啼鸟。', '夜来风雨声，花落知多少。']),
+    ], stats, s2t);
+    expect(out.length, 1);
+    expect(stats.duplicates, 1);
+  });
+
+  test('去重：同文跨集合只保留一篇（保留先到者）', () {
+    final stats = PackStats();
+    final out = dedupAndSort([
+      CorpusItem('网络拾遗', '夏日绝句', '李清照', ['生当作人杰，死亦为鬼雄。', '至今思项羽，不肯过江东。']),
+      CorpusItem('宋诗', '夏日绝句', '李清照', ['生当作人杰，死亦为鬼雄。', '至今思项羽，不肯过江东。']),
+    ], stats, s2t);
+    expect(out.length, 1);
+    expect(out.single.collection, '网络拾遗');
+    expect(stats.duplicates, 1);
+  });
+
+  test('去重：同文无注/有注版本保留有注版本', () {
+    final stats = PackStats();
+    final out = dedupAndSort([
+      CorpusItem('全唐诗', '州橋', '范成大', ['州桥南北是天街，父老年年等驾回。', '忍泪失声询使者，几时真有六军来？']),
+      CorpusItem('宋诗', '州桥', '范成大', ['州桥南北是天街，父老年年等驾回。', '忍泪失声询使者，几时真有六军来？'],
+          ['州桥即天汉桥，横跨汴河。']),
+    ], stats, s2t);
+    expect(out.length, 1);
+    expect(out.single.collection, '宋诗'); // 注本更全，改留有注版本
+    expect(out.single.notes.length, 1);
+    expect(stats.duplicates, 1);
+  });
+
+  test('去重：正文不同的同题诗不去重', () {
+    final stats = PackStats();
+    final out = dedupAndSort([
+      CorpusItem('全唐诗', '绝句', '杜甫', ['两个黄鹂鸣翠柳，一行白鹭上青天。']),
+      CorpusItem('全唐诗', '绝句', '杜甫', ['迟日江山丽，春风花草香。']),
+    ], stats, s2t);
+    expect(out.length, 2);
+    expect(stats.duplicates, 0);
   });
 }

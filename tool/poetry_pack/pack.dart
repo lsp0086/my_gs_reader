@@ -40,7 +40,7 @@ Future<void> main(List<String> args) async {
     stdout.writeln('  [警告] $w');
   }
 
-  final unique = dedupAndSort(items, stats);
+  final unique = dedupAndSort(items, stats, s2t);
   stdout.writeln('去重后: ${unique.length} 条（重复 ${stats.duplicates} 条）');
   stdout.writeln('去重后集合分布: ${stats.perCollectionUnique}');
 

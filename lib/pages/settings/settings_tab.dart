@@ -61,6 +61,17 @@ class SettingsTab extends StatelessWidget {
             onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const ApiSettingsPage())),
           ),
+          const InkSectionLabel('显示'),
+          InkSettingsRow(
+            icon: Icons.translate_outlined,
+            title: '繁體顯示',
+            subtitle: '以繁体字形展示诗文（单字简繁转换，搜索与收藏不受影响）',
+            trailing: Switch(
+              value: settings.traditional,
+              activeTrackColor: InkColors.vermilion,
+              onChanged: (v) => context.read<SettingsStore>().setTraditional(v),
+            ),
+          ),
           const InkSectionLabel('关于'),
           InkSettingsRow(
             leading: SvgPicture.asset('assets/gs_reader_icon.svg'),

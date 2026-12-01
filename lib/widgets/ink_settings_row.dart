@@ -33,6 +33,7 @@ class InkSettingsRow extends StatelessWidget {
     required this.subtitle,
     this.onTap,
     this.showChevron = true,
+    this.trailing,
   })  : assert((icon == null) != (leading == null),
             'icon 与 leading 必须二选一');
 
@@ -44,6 +45,9 @@ class InkSettingsRow extends StatelessWidget {
 
   /// 自定义行首组件（如图标 SVG），提供时替代 [icon]。
   final Widget? leading;
+
+  /// 行尾自定义组件（如开关）；提供时替代右箭头。
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +89,9 @@ class InkSettingsRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (showChevron)
+            if (trailing != null)
+              trailing!
+            else if (showChevron)
               const Icon(Icons.chevron_right, size: 18, color: InkColors.inkFaint),
           ],
         ),

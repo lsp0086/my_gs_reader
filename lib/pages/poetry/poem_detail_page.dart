@@ -10,6 +10,7 @@ import 'package:gs_reader/services/llm_service.dart';
 import 'package:gs_reader/theme/ink_theme.dart';
 import 'package:gs_reader/widgets/ink_page_scaffold.dart';
 import 'package:gs_reader/widgets/ink_toast.dart';
+import 'package:gs_reader/widgets/trad_text.dart';
 import 'package:provider/provider.dart';
 
 class PoemDetailPage extends StatefulWidget {
@@ -72,7 +73,7 @@ class _PoemDetailPageState extends State<PoemDetailPage> {
   Widget build(BuildContext context) {
     final poem = _poem;
     return InkPageScaffold(
-      title: poem?.title ?? '',
+      title: poem == null ? '' : context.trad(poem.title),
       trailing: poem == null
           ? null
           : _FavButton(
@@ -143,7 +144,7 @@ class _PoemBody extends StatelessWidget {
                   : CrossAxisAlignment.center,
               children: [
                 Text(
-                  poem.title,
+                  context.trad(poem.title),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       fontSize: 24,
@@ -155,8 +156,8 @@ class _PoemBody extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   poem.collection == '蒙学' || poem.collection == '论语'
-                      ? author
-                      : '$author · ${poem.collection}',
+                      ? context.trad(author)
+                      : '${context.trad(author)} · ${poem.collection}',
                   style: const TextStyle(fontSize: 13.5, color: InkColors.inkSoft),
                 ),
                 const SizedBox(height: 22),
@@ -167,7 +168,7 @@ class _PoemBody extends StatelessWidget {
                 const SizedBox(height: 22),
                 for (final p in poem.paragraphs) ...[
                   Text(
-                    p,
+                    context.trad(p),
                     textAlign: _leftAligned ? TextAlign.start : TextAlign.center,
                     style: poemTextStyle(18, height: 2.05),
                   ),
@@ -195,7 +196,7 @@ class _PoemBody extends StatelessWidget {
                         for (final n in poem.notes)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(n,
+                            child: Text(context.trad(n),
                                 style: const TextStyle(
                                     fontSize: 13,
                                     color: InkColors.inkSoft,
@@ -258,7 +259,9 @@ class _PoemBody extends StatelessWidget {
                   color: InkColors.inkSoft,
                   onTap: () {
                     Clipboard.setData(ClipboardData(text:
-                        '${poem.title}\n${poem.author.isEmpty ? '' : '${poem.author}\n'}${poem.paragraphs.join('\n')}'));
+                        '${context.trad(poem.title)}\n'
+                        '${poem.author.isEmpty ? '' : '${context.trad(poem.author)}\n'}'
+                        '${poem.paragraphs.map(context.trad).join('\n')}'));
                     showInkToast(context, '已复制全文');
                   },
                 ),
@@ -358,7 +361,7 @@ class _AnalysisSheetState extends State<_AnalysisSheet> {
             Row(
               children: [
                 const SizedBox(width: 20),
-                Text('诗词解析 · ${widget.poem.title}',
+                Text('诗词解析 · ${context.trad(widget.poem.title)}',
                     style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -391,7 +394,7 @@ class _AnalysisSheetState extends State<_AnalysisSheet> {
                                 strokeWidth: 1.6, color: InkColors.vermilion),
                           ),
                           const SizedBox(height: 12),
-                          Text('正在研读「${widget.poem.title}」…',
+                          Text('正在研读「${context.trad(widget.poem.title)}」…',
                               style: const TextStyle(
                                   fontSize: 12.5, color: InkColors.inkFaint)),
                         ],

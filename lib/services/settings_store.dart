@@ -12,11 +12,22 @@ class SettingsStore extends ChangeNotifier {
   static const _kBaseUrl = 'api_base_url';
   static const _kApiKey = 'api_key';
   static const _kModel = 'api_model';
+  static const _kTraditional = 'display_traditional';
 
   String get apiBaseUrl => _prefs.getString(_kBaseUrl) ?? '';
   String get apiKey => _prefs.getString(_kApiKey) ?? '';
   String get apiModel => _prefs.getString(_kModel) ?? '';
   bool get apiConfigured => apiBaseUrl.isNotEmpty && apiKey.isNotEmpty;
+
+  /// 繁体显示：开启后列表/详情/收藏的诗文文本以繁体字形展示
+  /// （S2T 单字一对一转换；收藏 key 与搜索索引仍用简体原文）。
+  bool get traditional => _prefs.getBool(_kTraditional) ?? false;
+
+  Future<void> setTraditional(bool value) async {
+    if (traditional == value) return;
+    await _prefs.setBool(_kTraditional, value);
+    notifyListeners();
+  }
 
   /// 规范化 baseUrl：去尾部斜杠，若未含 /chat/completions 则补全。
   String get completionsUrl {

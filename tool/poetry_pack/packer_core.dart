@@ -113,7 +113,10 @@ CorpusItem? _parseItem(Map o, String collection, String fallbackTitle) {
   if (paragraphs.isEmpty) return null;
   final notes = <String>[];
   final rawNotes = o['notes'];
-  if (rawNotes is List) {
+  if (rawNotes is String && rawNotes.trim().isNotEmpty) {
+    // 容错：个别语料文件 notes 为字符串，按行拆为多条。
+    notes.addAll(rawNotes.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty));
+  } else if (rawNotes is List) {
     for (final n in rawNotes) {
       if (n is String && n.trim().isNotEmpty) notes.add(n.trim());
     }
@@ -122,22 +125,33 @@ CorpusItem? _parseItem(Map o, String collection, String fallbackTitle) {
 }
 
 /// 去重并按（集合, 标题, 作者, 正文）稳定排序。
-List<CorpusItem> dedupAndSort(List<CorpusItem> items, PackStats stats) {
-  final seen = <String>{};
-  final unique = <CorpusItem>[];
+///
+/// 去重键为「繁→简归一化后的 标题+作者+正文」（不含集合与注释）：
+/// - 简繁体同一首诗只保留一篇（如 全唐诗/州橋 与 网络拾遗/州桥）；
+/// - 同文跨集合只保留一篇（如 网络拾遗×宋诗、网络拾遗×元明清诗）；
+/// - 同文不同注本只保留一篇，且优先保留带注释的版本。
+List<CorpusItem> dedupAndSort(List<CorpusItem> items, PackStats stats, S2T s2t) {
+  final kept = <String, CorpusItem>{};
   for (final it in items) {
     final h = md5
-        .convert(utf8
-            .encode('${it.collection}\x1f${it.title}\x1f${it.author}\x1f${it.blobText}'))
+        .convert(utf8.encode(
+            '${s2t.normalize(it.title)}\x1f${s2t.normalize(it.author)}\x1f'
+            '${s2t.normalize(it.paragraphs.join('\x1e'))}'))
         .toString();
     stats.perCollection[it.collection] = (stats.perCollection[it.collection] ?? 0) + 1;
-    if (!seen.add(h)) {
+    final prev = kept[h];
+    if (prev != null) {
       stats.duplicates++;
+      // 已留篇无注释而新到篇有注释时，改留新到篇（注本更全）。
+      if (prev.notes.isEmpty && it.notes.isNotEmpty) kept[h] = it;
       continue;
     }
+    kept[h] = it;
+  }
+  final unique = kept.values.toList();
+  for (final it in unique) {
     stats.perCollectionUnique[it.collection] =
         (stats.perCollectionUnique[it.collection] ?? 0) + 1;
-    unique.add(it);
   }
   unique.sort((a, b) {
     var c = a.collection.compareTo(b.collection);

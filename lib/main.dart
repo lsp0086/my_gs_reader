@@ -86,6 +86,7 @@ Future<void> main() async {
         ChangeNotifierProvider(
           create: (_) => PoetryRepository(s2t)..load(),
         ),
+        Provider<S2T>.value(value: s2t),
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: fav),
         Provider(create: (_) => LlmService(settings)),

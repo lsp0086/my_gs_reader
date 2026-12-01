@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:gs_reader/data/gspk_reader.dart';
 import 'package:gs_reader/theme/ink_theme.dart';
+import 'package:gs_reader/widgets/trad_text.dart';
 
 class PoemTile extends StatelessWidget {
   const PoemTile({super.key, required this.item, required this.reader, this.onTap});
@@ -25,7 +26,7 @@ class PoemTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              item.title,
+              context.trad(item.title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -39,9 +40,9 @@ class PoemTile extends StatelessWidget {
               future: Future.value(reader.readPoem(item.index)),
               builder: (context, snap) {
                 final firstLine = snap.data?.paragraphs.firstOrNull ?? '';
-                final author = item.author.isEmpty ? '佚名' : item.author;
+                final author = item.author.isEmpty ? '佚名' : context.trad(item.author);
                 return Text(
-                  '$author  ·  $firstLine',
+                  '${context.trad(author)}  ·  ${context.trad(firstLine)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12.5, color: InkColors.inkSoft),

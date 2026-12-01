@@ -7,6 +7,7 @@ import 'package:gs_reader/services/favorites_db.dart';
 import 'package:gs_reader/theme/ink_theme.dart';
 import 'package:gs_reader/widgets/ink_page_scaffold.dart';
 import 'package:gs_reader/widgets/ink_toast.dart';
+import 'package:gs_reader/widgets/trad_text.dart';
 import 'package:provider/provider.dart';
 
 class FavoritesPage extends StatelessWidget {
@@ -57,7 +58,7 @@ class FavoritesPage extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                e.title,
+                                context.trad(e.title),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -67,7 +68,7 @@ class FavoritesPage extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${e.author.isEmpty ? '佚名' : e.author}  ·  ${e.paragraphs.firstOrNull ?? ''}',
+                                '${e.author.isEmpty ? '佚名' : context.trad(e.author)}  ·  ${context.trad(e.paragraphs.firstOrNull ?? '')}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
