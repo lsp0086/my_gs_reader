@@ -1,5 +1,6 @@
 /// 语料维护 CLI：多首拆分 / 朝代归类 / 繁体转简体 / 注释补写 / 缺失清单 /
-/// 全库查重去重（繁简、跨集合、同文不同题、异名同文）。
+/// 全库查重去重（繁简、跨集合、同文不同题、异名同文）、同题查重去重
+/// （先列同题清单再比正文，异文收敛到最主流版本）。
 ///
 /// 用法：
 /// ```
@@ -9,11 +10,13 @@
 /// dart run tool/corpus_tool.dart apply-notes --from notes.jsonl [--dry-run]
 /// dart run tool/corpus_tool.dart list-missing [--root chinese-poetry]
 /// dart run tool/corpus_tool.dart dedup    [--root chinese-poetry] [--out report.txt] [--coll 全唐诗,...] [--delete] [--dry-run]
+/// dart run tool/corpus_tool.dart dedup-title [--root chinese-poetry] [--out report.txt] [--delete] [--dry-run]
 /// ```
 library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:gs_reader/data/s2t.dart';
@@ -171,6 +174,9 @@ void main(List<String> args) {
     case 'dedup':
       _cmdDedup(root, flags['out'] ?? 'dedup_report.txt',
           flags['coll'] ?? '', flags.containsKey('delete'), dryRun);
+    case 'dedup-title':
+      _cmdDedupTitle(root, flags['out'] ?? 'dedup_title_report.txt',
+          flags.containsKey('delete'), dryRun);
     default:
       stderr.writeln('未知命令: $cmd');
       exit(1);
@@ -719,14 +725,75 @@ bool _isCjkAlnum(int r) =>
     (r >= 0x41 && r <= 0x5A) ||
     (r >= 0x61 && r <= 0x7A);
 
-/// 清洗归一化：繁→简 + ASCII 小写化后，仅保留汉字/字母/数字（去标点与空白）。
+/// 正文/标题中的内联校勘夹注（如「(颦 一作：蹙)」），归一化前剔除，
+/// 否则同篇仅因夹注有无即漏配。
+final RegExp _inlineNoteRe = RegExp(
+    r'[（(][^）)]{0,40}?(?:一作|一云|一本|或作|别本|又作|阙|闕|疑|待考|缺)[^）)]{0,40}?[)）]');
+
+/// 常见异体/通假字（单字）→ 通用正字。仅用于查重归一，不影响语料内容与展示。
+/// 校准依据：dedup_variants.json 3330 个相似组 difflib 对齐的替换对统计（count≥10），
+/// 另据实测漏配案例补充（蜨→蝶、镫→灯）。
+const Map<String, String> kVariantMap = {
+  '閒': '闲', '祗': '只', '秪': '只', '祇': '只', '脩': '修', '綵': '彩',
+  '疎': '疏', '鴈': '雁', '沈': '沉', '乾': '干', '崙': '仑', '劒': '剑',
+  '煖': '暖', '隠': '隐', '開': '开', '猨': '猿', '彷': '仿', '徬': '彷',
+  '畫': '画', '崧': '嵩', '埽': '扫', '於': '于', '惟': '唯', '慙': '惭',
+  '著': '着', '飏': '扬', '櫂': '棹', '斲': '斫', '珮': '佩', '荅': '答',
+  '飜': '翻', '媿': '愧', '已': '己', '盌': '碗', '翦': '剪', '阑': '栏',
+  '樽': '尊', '罇': '尊', '堦': '阶', '皇': '凰', '鍾': '钟', '餘': '余',
+  '鶑': '莺', '徧': '遍', '逕': '径', '彊': '强', '昇': '升', '旁': '傍',
+  '嬾': '懒', '嗁': '啼', '齧': '啮', '槃': '盘', '隣': '邻', '髪': '发',
+  '藁': '稿', '衒': '炫', '帏': '帷', '蜨': '蝶', '镫': '灯', '羣': '群',
+  '囘': '回', '説': '说', '窓': '窗', '逈': '迥',
+  '戰': '战', '願': '愿', '秖': '只', '嚬': '颦', '歛': '敛', '斂': '敛',
+  '鏁': '锁', '蘃': '蕊', '蕋': '蕊', '敧': '欹', '巳': '己', '廻': '回',
+  '遰': '递', '薰': '熏', '谿': '溪', '暎': '映', '羃': '幂', '隄': '堤',
+  '幷': '并', '椀': '碗', '麤': '粗', '猒': '厌',
+};
+
+/// 双字异体短语（联绵词等）→ 通用写法。
+const List<MapEntry<String, String>> kVariantPhrases = [
+  MapEntry('裴回', '徘徊'),
+  MapEntry('顦顇', '憔悴'),
+  MapEntry('髣髴', '仿佛'),
+  MapEntry('仿彿', '仿佛'),
+  MapEntry('鞦韆', '秋千'),
+  MapEntry('胡蝶', '蝴蝶'),
+  MapEntry('蒲陶', '葡萄'),
+  MapEntry('蒲桃', '葡萄'),
+  MapEntry('瑠璃', '琉璃'),
+  MapEntry('丁宁', '叮咛'),
+  MapEntry('叮宁', '叮咛'),
+  MapEntry('彷佛', '仿佛'),
+  MapEntry('烂熳', '烂漫'),
+  MapEntry('胡涂', '糊涂'),
+];
+
+final Map<int, int> _variantRunes = {
+  for (final e in kVariantMap.entries) e.key.runes.first: e.value.runes.first
+};
+
+/// 清洗归一化：繁→简 + 异体字折叠 + 去内联夹注/标点/空白后，
+/// 仅保留汉字/字母/数字。
 String _cleanNorm(S2T s2t, String s) {
-  final norm = s2t.normalize(s);
+  if (_inlineNoteRe.hasMatch(s)) s = s.replaceAll(_inlineNoteRe, '');
+  final t = s2t.normalize(s);
+  // 先折单字异体，再收敛双字联绵词变体（胡蜨→蜨→蝶→胡蝶→蝴蝶、
+  // 仿佛→彷→仿→仿彿→仿彿→仿佛），两个阶段的产出互为对方的输入。
   final sb = StringBuffer();
-  for (final r in norm.runes) {
-    if (_isCjkAlnum(r)) sb.writeCharCode(r);
+  for (final r in t.runes) {
+    final folded = _variantRunes[r];
+    if (folded != null) {
+      sb.writeCharCode(folded);
+    } else if (_isCjkAlnum(r)) {
+      sb.writeCharCode(r);
+    }
   }
-  return sb.toString();
+  var out = sb.toString();
+  for (final e in kVariantPhrases) {
+    out = out.replaceAll(e.key, e.value);
+  }
+  return out;
 }
 
 String _m5(String s) => md5.convert(utf8.encode(s)).toString();
@@ -907,7 +974,7 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
   sb.writeln('# 语料查重报告');
   sb.writeln('根目录: $root   扫描条目: $total'
       '（数组跳过 $arraySkipped、解析失败 $parseFailed、空条目 $emptyEntries）');
-  sb.writeln('匹配规则: 繁→简 + 去标点/空白后比较；'
+  sb.writeln('匹配规则: 繁→简 + 异体字折叠 + 去内联夹注/标点/空白后比较；'
       'T1 标题+作者+正文全同；T2 作者+正文同；T3 正文同（清洗后字数≥$kDedupMinBody）');
   sb.writeln('保留策略: 有注释 > 简体名文件 > 相对路径字典序');
   sb.writeln();
@@ -960,5 +1027,335 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
         '（将删 ${doomed.length} 个）');
   }
   stdout.writeln('dedup 完成: 扫描 $total，重复组 ${groups.length}，'
+      '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}');
+}
+
+// ---- dedup-title（同题清单 → 同题对比） ----
+
+/// 模糊同篇判定：正文为同一版本异文时，长度与相似度需同时达标，
+/// 避免把同题不同篇（如李白两首同名《怨情》）误并。
+const int kTitleFuzzyMinLen = 20;
+const double kTitleFuzzyMinRatio = 0.92;
+
+/// 同题组成员（归一化标题+作者相同的条目）。
+class _TItem {
+  _TItem(this.path, this.rel, this.collection, this.title, this.author,
+      this.body, this.hasNotes, this.keys);
+  final String path;
+  final String rel;
+  final String collection;
+  final String title;
+  final String author;
+  /// 归一化正文（异体折叠 + 去夹注/标点/空白后）。
+  final String body;
+  final bool hasNotes;
+  /// [0] md5(body)（同题同文）；[1] md5(title\x1fauthor\x1fbody)（全同）。
+  final List<String> keys;
+}
+
+class _TCluster {
+  _TCluster(this.tier, this.members, this.winner, this.ratio);
+  /// 1=同题同文（异体/夹注/标点差异）；2=同题异文（版本一字差）。
+  final int tier;
+  final List<_TItem> members;
+  final _TItem winner;
+  /// 异文簇的最小两两相似度（同文簇为 1.0）。
+  final double ratio;
+}
+
+/// 正文相似度：1 - levenshtein/maxLen。长度差过大直接返回 0。
+double _runeSimilarity(String a, String b) {
+  final la = a.length, lb = b.length;
+  if (la == 0 || lb == 0) return 0;
+  if (a == b) return 1;
+  final longer = la > lb ? la : lb;
+  final diff = (la - lb).abs();
+  if (diff > longer * 0.15) return 0;
+  var prev = List<int>.filled(lb + 1, 0);
+  var curr = List<int>.filled(lb + 1, 0);
+  for (var j = 0; j <= lb; j++) {
+    prev[j] = j;
+  }
+  for (var i = 1; i <= la; i++) {
+    curr[0] = i;
+    final ca = a.codeUnitAt(i - 1);
+    for (var j = 1; j <= lb; j++) {
+      final cost = ca == b.codeUnitAt(j - 1) ? 0 : 1;
+      curr[j] = math.min(prev[j] + 1, math.min(curr[j - 1] + 1, prev[j - 1] + cost));
+    }
+    final t = prev;
+    prev = curr;
+    curr = t;
+  }
+  return 1 - prev[lb] / longer;
+}
+
+/// 并查集（组内模糊聚类用）。
+class _Uf {
+  _Uf(int n) : p = List<int>.generate(n, (i) => i);
+  final List<int> p;
+  int find(int x) {
+    while (p[x] != x) {
+      p[x] = p[p[x]];
+      x = p[x];
+    }
+    return x;
+  }
+
+  void union(int a, int b) => p[find(a)] = find(b);
+}
+
+/// 主流版本优先：有注释 > 共识中心性（与其它副本相似度和最高，即最主流文本）
+/// > 简体名文件 > 相对路径字典序。
+_TItem _pickMainstream(List<_TItem> members) {
+  double centroid(_TItem it) {
+    var s = 0.0;
+    for (final o in members) {
+      if (identical(o, it)) continue;
+      s += _runeSimilarity(it.body, o.body);
+    }
+    return s;
+  }
+
+  final sorted = [...members]..sort((a, b) {
+    if (a.hasNotes != b.hasNotes) return a.hasNotes ? -1 : 1;
+    // 正文更接近规范简体文本者更主流（繁体/异体残留少）。
+    final at = s2tForWinner.hasTraditional(a.body), bt = s2tForWinner.hasTraditional(b.body);
+    if (at != bt) return at ? 1 : -1;
+    final ca = centroid(a), cb = centroid(b);
+    if ((ca - cb).abs() > 1e-6) return ca > cb ? -1 : 1;
+    final ant = s2tForWinner.hasTraditional(a.rel), bnt = s2tForWinner.hasTraditional(b.rel);
+    if (ant != bnt) return ant ? 1 : -1;
+    return a.rel.compareTo(b.rel);
+  });
+  return sorted.first;
+}
+
+/// 保留策略共用的繁简判断（映射表只加载一次）。
+final S2T s2tForWinner =
+    S2T.fromMapText(File('assets/s2t_map.txt').readAsStringSync());
+
+void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
+  final s2t = S2T.fromMapText(File('assets/s2t_map.txt').readAsStringSync());
+  final sw = Stopwatch()..start();
+
+  // 1. 全量扫描（跳过数组/隐藏/author 元数据文件）。
+  final files = <File>[];
+  for (final e in Directory(root).listSync(recursive: true, followLinks: false)) {
+    if (e is! File) continue;
+    final name = e.uri.pathSegments.last;
+    if (name.startsWith('.') || name.startsWith('author')) continue;
+    if (!name.endsWith('.json')) continue;
+    files.add(e);
+  }
+  files.sort((a, b) => a.path.compareTo(b.path));
+  stderr.writeln('dedup-title: 发现 ${files.length} 个 JSON 文件（${sw.elapsed.inSeconds}s）');
+
+  // 2. stage1——同题分组（归一化标题+作者），先列出。
+  final byTitle = <String, List<_TItem>>{};
+  var parseFailed = 0, arraySkipped = 0, emptyEntries = 0;
+  for (final f in files) {
+    Object? decoded;
+    try {
+      decoded = json.decode(f.readAsStringSync(encoding: utf8));
+    } catch (_) {
+      parseFailed++;
+      continue;
+    }
+    if (decoded is List) {
+      arraySkipped++;
+      continue;
+    }
+    final parsed = _parsePoem(decoded, f.uri.pathSegments.last.replaceAll(_jsonExtRe, ''));
+    if (parsed == null) {
+      emptyEntries++;
+      continue;
+    }
+    final nt = _cleanNorm(s2t, parsed.title);
+    final na = _cleanNorm(s2t, parsed.author);
+    if (nt.isEmpty) continue;
+    final body = _cleanNorm(s2t, parsed.paragraphs.join('\n'));
+    final item = _TItem(
+        f.path,
+        _rel(root, f.path),
+        _rel(root, f.path).split('/').first,
+        parsed.title,
+        parsed.author,
+        body,
+        parsed.notes.isNotEmpty,
+        <String>[
+          _m5(body),
+          _m5('$nt\x1f$na\x1f$body'),
+        ]);
+    // 分组键只认归一化标题+作者（文件名不带入，否则清明日对酒.json 与
+    // 清明日对酒-高翥.json 这类同题件会被拆开）。
+    final display = na.isEmpty ? '《$nt》佚名' : '《$nt》$na';
+    byTitle.putIfAbsent(display, () => <_TItem>[]).add(item);
+  }
+  final multiGroups = byTitle.entries.where((e) => e.value.length >= 2).toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  final sameTitleTotal = multiGroups.fold<int>(0, (s, e) => s + e.value.length);
+  stderr.writeln('dedup-title: 同题（标题+作者归一化相同）且 ≥2 条的组: '
+      '${multiGroups.length} 组、合计 $sameTitleTotal 条（${sw.elapsed.inSeconds}s）');
+
+  // 3. stage2——组内对比：精确同文成簇，剩余正文两两模糊聚类。
+  final clusters = <_TCluster>[];
+  final independentGroups = <String>[]; // 同名不同文（非重复，列清单用）
+  for (final g in multiGroups) {
+    final members = g.value;
+    final exact = <String, List<_TItem>>{};
+    for (final m in members) {
+      exact.putIfAbsent(m.keys[0], () => <_TItem>[]).add(m);
+    }
+    final reps = <_TItem>[];
+    for (final bucket in exact.values) {
+      if (bucket.length >= 2) {
+        clusters.add(_TCluster(1, bucket, _pickMainstream(bucket), 1));
+        reps.add(bucket.first);
+      } else {
+        reps.add(bucket.first);
+      }
+    }
+    if (reps.length < 2) continue;
+    if (reps.length > 200) {
+      independentGroups.add('${g.key}  （组内正文版本过多，仅精确对比，未模糊合并）');
+      continue;
+    }
+    // 代表正文两两模糊聚类（长度达标才比）。
+    final eligible = <_TItem>[];
+    for (final r in reps) {
+      if (r.body.length >= kTitleFuzzyMinLen) eligible.add(r);
+    }
+    final uf = _Uf(reps.length);
+    var merged = false;
+    for (var i = 0; i < eligible.length; i++) {
+      for (var j = i + 1; j < eligible.length; j++) {
+        final ai = reps.indexOf(eligible[i]);
+        final bi = reps.indexOf(eligible[j]);
+        if (ai < 0 || bi < 0) continue;
+        final ratio = _runeSimilarity(eligible[i].body, eligible[j].body);
+        if (ratio >= kTitleFuzzyMinRatio) {
+          uf.union(ai, bi);
+          merged = true;
+        }
+      }
+    }
+    if (!merged) {
+      independentGroups.add('${g.key}（同名不同文 ${reps.length} 篇，均保留）');
+      continue;
+    }
+    // 收集每个连通分量（≥2 成员才是簇）。
+    final byRoot = <int, List<_TItem>>{};
+    for (var i = 0; i < reps.length; i++) {
+      byRoot.putIfAbsent(uf.find(i), () => <_TItem>[]).add(reps[i]);
+    }
+    for (final comp in byRoot.values) {
+      if (comp.length < 2) continue;
+      // 展开：同文桶内所有成员都参与（winner 之后统一删）。
+      final expanded = <_TItem>[];
+      for (final r in comp) {
+        expanded.addAll(exact[r.keys[0]]!);
+      }
+      // 簇相似度取该簇成员两两的最小值。
+      var minRatio = 1.0;
+      for (var a = 0; a < expanded.length; a++) {
+        for (var b = a + 1; b < expanded.length; b++) {
+          final r = _runeSimilarity(expanded[a].body, expanded[b].body);
+          if (r < minRatio) minRatio = r;
+        }
+      }
+      clusters.add(_TCluster(2, expanded, _pickMainstream(expanded), minRatio));
+    }
+  }
+
+  final doomed = <_TItem>{};
+  for (final c in clusters) {
+    doomed.addAll(c.members.where((m) => !identical(m, c.winner)));
+  }
+  final byColl = <String, int>{};
+  for (final m in doomed) {
+    byColl[m.collection] = (byColl[m.collection] ?? 0) + 1;
+  }
+  stderr.writeln('dedup-title: 重复组——同题同文 ${clusters.where((c) => c.tier == 1).length}、'
+      '同题异文 ${clusters.where((c) => c.tier == 2).length}，预计删除 ${doomed.length} 个');
+
+  // 4. 写报告：先同题清单，再分组明细（被删文件附完整 JSON）。
+  final sb = StringBuffer();
+  sb.writeln('# 同题查重报告（dedup-title）');
+  sb.writeln('根目录: $root   同题组: ${multiGroups.length}（合计 $sameTitleTotal 条），'
+      '解析失败 $parseFailed、数组跳过 $arraySkipped、空条目 $emptyEntries');
+  sb.writeln('规则: 先按归一化（繁→简+异体折叠）标题+作者列出同题组，再组内比正文：'
+      '同文（异体/夹注/标点差异）或高度相似（Levenshtein 相似度≥'
+      '${(kTitleFuzzyMinRatio * 100).toStringAsFixed(0)}%、正文≥$kTitleFuzzyMinLen 字）'
+      '视为同篇异版；同名不同文（如李白两首《怨情》）不合并。');
+  sb.writeln('保留策略: 有注释 > 最主流文本（与其它副本相似度和最高）> 简体名 > 路径字典序');
+  sb.writeln();
+  sb.writeln('## 同题清单（stage1：同题≥2条的组，进入 stage2 正文对比）');
+  for (final g in multiGroups) {
+    final distinct = g.value.map((m) => m.keys[0]).toSet().length;
+    final inClusters = clusters
+        .where((c) => c.members.any((m) => g.value.contains(m)))
+        .length;
+    final action = inClusters > 0
+        ? '合并 $inClusters 簇'
+        : (distinct == 1 ? '完全同文（应已在此前 dedup 处理，复查）' : '同名不同文，保留');
+    sb.writeln('  ${g.key}  ×${g.value.length}（正文版本 $distinct）→ $action');
+  }
+  if (independentGroups.isNotEmpty) {
+    sb.writeln();
+    sb.writeln('## 同名不同文（保留，不删）');
+    for (final s in independentGroups) {
+      sb.writeln('  $s');
+    }
+  }
+  sb.writeln();
+  sb.writeln('## 汇总');
+  sb.writeln('同题同文(T1\') : ${clusters.where((c) => c.tier == 1).length} 组');
+  sb.writeln('同题异文(T2\') : ${clusters.where((c) => c.tier == 2).length} 组');
+  sb.writeln('合计: 删除 ${doomed.length} 个，同题组内保留 '
+      '${sameTitleTotal - doomed.length} 个');
+  final collSorted = byColl.keys.toList()..sort();
+  sb.writeln('删除分布: ${collSorted.map((c) => '$c×${byColl[c]}').join('，')}');
+  sb.writeln();
+  sb.writeln('## 分组明细（被删文件附完整 JSON，供恢复）');
+  var gi = 0;
+  for (final c in clusters) {
+    gi++;
+    sb.writeln();
+    sb.writeln('[T${c.tier}\'] #$gi ${c.tier == 1 ? '同题同文' : '同题异文（相似度 ${(c.ratio * 100).toStringAsFixed(1)}%）'}'
+        ' 《${c.winner.title}》${c.winner.author.isEmpty ? '佚名' : c.winner.author}');
+    sb.writeln('  保留  ${c.winner.rel}  ${c.winner.hasNotes ? '有注释' : '无注释'}'
+        '（主流版本）');
+    for (final m in c.members) {
+      if (identical(m, c.winner)) continue;
+      sb.writeln('  删除  ${m.rel}  ${m.hasNotes ? '有注释' : '无注释'}');
+      final text = File(m.path).existsSync()
+          ? File(m.path).readAsStringSync(encoding: utf8)
+          : '(读取失败)';
+      sb.writeln('    JSON:');
+      sb.writeln('        ${text.replaceAll('\n', '\n        ')}');
+    }
+  }
+  File(outPath).writeAsStringSync(sb.toString(), encoding: utf8);
+  stderr.writeln('dedup-title: 报告已写入 $outPath（${sw.elapsed.inSeconds}s）');
+
+  // 5. 删除（默认不删）。
+  if (delete && !dryRun) {
+    var deleted = 0, failed = 0;
+    for (final m in doomed) {
+      try {
+        File(m.path).deleteSync();
+        deleted++;
+      } catch (_) {
+        failed++;
+      }
+    }
+    stderr.writeln('dedup-title: 已删除 $deleted 个文件（失败 $failed）'
+        '（${sw.elapsed.inSeconds}s）');
+  } else {
+    stderr.writeln('dedup-title: 未加 --delete 或 --dry-run，未删除任何文件'
+        '（将删 ${doomed.length} 个）');
+  }
+  stdout.writeln('dedup-title 完成: 同题组 ${multiGroups.length}，重复簇 ${clusters.length}，'
       '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}');
 }
