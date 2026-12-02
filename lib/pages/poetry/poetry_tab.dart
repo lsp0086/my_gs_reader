@@ -205,9 +205,12 @@ class _PoetryTabState extends State<PoetryTab> {
     }
 
     final hits = _quickHits ?? const <SearchHit>[];
+    final fuzzy = hits.isNotEmpty && hits.any((h) => h.isFuzzy);
     return Column(
       children: [
-        _resultHeader('${hits.length} 条题名/作者结果', showFullText: true),
+        _resultHeader(
+            fuzzy ? '${hits.length} 条模糊匹配结果' : '${hits.length} 条题名/作者结果',
+            showFullText: true),
         Expanded(
           child: hits.isEmpty
               ? _EmptyHint('未找到相关诗题或作者\n试试「搜索全文」')

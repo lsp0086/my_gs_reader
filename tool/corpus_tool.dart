@@ -1,6 +1,7 @@
 /// 语料维护 CLI：多首拆分 / 朝代归类 / 繁体转简体 / 注释补写 / 缺失清单 /
 /// 全库查重去重（繁简、跨集合、同文不同题、异名同文）、同题查重去重
-/// （先列同题清单再比正文，异文收敛到最主流版本）。
+/// （先列同题清单再比正文，异文收敛到最主流版本）、同名副标题补写
+/// （精选表 + 同集合同名同作者自动加首句副题 + 蒙学格式修复）。
 ///
 /// 用法：
 /// ```
@@ -11,6 +12,7 @@
 /// dart run tool/corpus_tool.dart list-missing [--root chinese-poetry]
 /// dart run tool/corpus_tool.dart dedup    [--root chinese-poetry] [--out report.txt] [--coll 全唐诗,...] [--delete] [--dry-run]
 /// dart run tool/corpus_tool.dart dedup-title [--root chinese-poetry] [--out report.txt] [--delete] [--dry-run]
+/// dart run tool/corpus_tool.dart subtitle [--root chinese-poetry] [--out report.txt] [--no-auto] [--dry-run]
 /// ```
 library;
 
@@ -177,6 +179,9 @@ void main(List<String> args) {
     case 'dedup-title':
       _cmdDedupTitle(root, flags['out'] ?? 'dedup_title_report.txt',
           flags.containsKey('delete'), dryRun);
+    case 'subtitle':
+      _cmdSubtitle(root, flags['out'] ?? 'subtitle_report.txt',
+          flags.containsKey('no-auto'), dryRun);
     default:
       stderr.writeln('未知命令: $cmd');
       exit(1);
@@ -1358,4 +1363,257 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
   }
   stdout.writeln('dedup-title 完成: 同题组 ${multiGroups.length}，重复簇 ${clusters.length}，'
       '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}');
+}
+
+// ---- subtitle（同名副标题补写 + 蒙学格式修复） ----
+
+/// 精选副标题表：[归一化作者键, 归一化首句前缀键, 完整新标题]。
+/// 用于跨作者重名但需要专名副题的知名作品（词牌 + 首句副题）。
+const List<(String, String, String)> kSubtitleOverrides = [
+  ('辛弃疾', '东风夜放花千树', '青玉案·元夕'),
+  ('贺铸', '少年侠气', '六州歌头·少年侠气'),
+  ('苏轼', '缺月挂疏桐', '卜算子·黄州定慧院寓居作'),
+  ('辛弃疾', '甚矣吾衰矣', '贺新郎·甚矣吾衰矣'),
+  ('唐婉', '世情薄', '钗头凤·世情薄'),
+  ('陆游', '红酥手', '钗头凤·红酥手'),
+  ('李清照', '绣面芙蓉一笑开', '浣溪沙·闺情'),
+  ('李白', '大鹏飞兮振八裔', '临终歌'),
+];
+
+/// 蒙学目录作者「（宋）×××」式朝代括号前缀（与去重键不一致的根源之一，
+/// 只在 蒙学 目录剥离，避免误伤「范静妻沈氏（沈满愿）」这类本体信息）。
+final RegExp _mxAuthorPrefixRe = RegExp(r'^（[^（）]{1,3}）');
+
+/// 自动副题截断点：首个标点/引号处截断。
+final RegExp _subCutRe =
+    RegExp(r"""[，。、；：！？,.:;!?…—·・•~～《》〈〉「」『』（）()"‘’“”\s]""");
+
+/// 条目容器：data 为解码后的 JSON Map（就地改写），parsed 随改写刷新。
+class _SubEntry {
+  _SubEntry(this.path, this.rel, this.collection, this.data);
+  final String path;
+  final String rel;
+  final String collection; // 根目录直下文件为 _root
+  final Map data;
+  bool dirty = false;
+  _ParsedPoem? parsed;
+
+  /// 文件名回退题名（与打包器一致）。
+  String get fallbackTitle =>
+      rel.split('/').last.replaceAll(_jsonExtRe, '');
+
+  void reparse() =>
+      parsed = _parsePoem(data, fallbackTitle);
+}
+
+/// 从首个非空段落提取自动副题：首个标点前截断、≤7 字。
+String _autoSubtitle(List<String> paras) {
+  for (final raw in paras) {
+    var s = raw.trim();
+    if (s.isEmpty) continue;
+    s = s.replaceAll(RegExp(r"""^[\s「」『』《》〈〉"‘’“”]+"""), '');
+    final m = _subCutRe.firstMatch(s);
+    if (m != null) s = s.substring(0, m.start);
+    s = s.trim();
+    if (s.isEmpty) continue;
+    final runes = s.runes.toList();
+    if (runes.length > 7) s = String.fromCharCodes(runes.take(7));
+    return s;
+  }
+  return '';
+}
+
+void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
+  final s2t = S2T.fromMapText(File('assets/s2t_map.txt').readAsStringSync());
+  final sw = Stopwatch()..start();
+
+  // 1. 全量载入（数组文件与解析失败文件不动，仅计数）。
+  final entries = <_SubEntry>[];
+  var parseFailed = 0, arraySkipped = 0;
+  for (final f in _scanJson(root)) {
+    Object? decoded;
+    try {
+      decoded = json.decode(f.readAsStringSync(encoding: utf8));
+    } catch (_) {
+      parseFailed++;
+      continue;
+    }
+    if (decoded is! Map) {
+      arraySkipped++;
+      continue;
+    }
+    final rel = _rel(root, f.path);
+    final e = _SubEntry(
+        f.path, rel, rel.contains('/') ? rel.split('/').first : '_root',
+        decoded);
+    e.reparse();
+    entries.add(e);
+  }
+  stderr.writeln('subtitle: 载入 ${entries.length} 个条目'
+      '（数组跳过 $arraySkipped、解析失败 $parseFailed，${sw.elapsed.inMilliseconds}ms）');
+
+  final sb = StringBuffer();
+  sb.writeln('# 同名副标题补写报告（subtitle）');
+  sb.writeln('根目录: $root   条目: ${entries.length}'
+      '（数组跳过 $arraySkipped、解析失败 $parseFailed）'
+      '${noAuto ? '（--no-auto：仅精选表与蒙学修复）' : ''}');
+  sb.writeln();
+
+  var writes = 0;
+  final changedRels = <String>[];
+
+  /// 就地写 title 并标记 dirty（dry-run 只标记不写值，报告仍列出）。
+  void apply(_SubEntry e, String newTitle, String why) {
+    if (e.parsed?.title == newTitle) return; // 幂等：已是目标题名
+    if (!dryRun) e.data['title'] = newTitle;
+    e.dirty = true;
+    writes++;
+    changedRels.add(e.rel);
+    sb.writeln('  [$why] ${e.rel}');
+    sb.writeln('      ${e.parsed?.title ?? '(空)'} → $newTitle');
+    if (!dryRun) e.reparse();
+  }
+
+  // 2. 蒙学 pass-A：作者剥「（朝代）」前缀。
+  sb.writeln('## 蒙学修复');
+  var mxAuthorFixed = 0, mxTitleFixed = 0;
+  for (final e in entries) {
+    if (e.collection != '蒙学') continue;
+    final author = e.data['author'];
+    if (author is String) {
+      final m = _mxAuthorPrefixRe.firstMatch(author);
+      if (m != null) {
+        if (!dryRun) e.data['author'] = author.substring(m.end);
+        e.dirty = true;
+        mxAuthorFixed++;
+        sb.writeln('  [作者去前缀] ${e.rel}: $author → ${author.substring(m.end)}');
+        if (!dryRun) e.reparse();
+      }
+    }
+    // pass-B：无 title 且有 chapter+subchapter → title = 'chapter subchapter'。
+    final hasTitle =
+        e.data['title'] is String && (e.data['title'] as String).trim().isNotEmpty;
+    final chapter = e.data['chapter'];
+    final sub = e.data['subchapter'];
+    if (!hasTitle &&
+        chapter is String &&
+        chapter.trim().isNotEmpty &&
+        sub is String &&
+        sub.trim().isNotEmpty) {
+      apply(e, '${chapter.trim()} ${sub.trim()}', '蒙学补题');
+      mxTitleFixed++;
+    }
+  }
+  sb.writeln('  pass-A 作者去前缀 $mxAuthorFixed 条；pass-B 补题 $mxTitleFixed 条');
+  sb.writeln();
+
+  // 3. 精选表：作者（互为后缀）+ 首句前缀定位，命中唯一才改。
+  sb.writeln('## 精选副标题表');
+  var curatedApplied = 0, curatedConflict = 0, curatedMissing = 0;
+  for (final (nAuthor, nFirst, newTitle) in kSubtitleOverrides) {
+    final hits = <_SubEntry>[];
+    for (final e in entries) {
+      final p = e.parsed;
+      if (p == null || p.paragraphs.isEmpty) continue;
+      final na = _cleanNorm(s2t, p.author);
+      if (na.isEmpty) continue;
+      if (!(na == nAuthor || na.endsWith(nAuthor) || nAuthor.endsWith(na))) {
+        continue;
+      }
+      if (!_cleanNorm(s2t, p.paragraphs.first).startsWith(nFirst)) continue;
+      hits.add(e);
+    }
+    if (hits.isEmpty) {
+      curatedMissing++;
+      sb.writeln('  [未找到] 作者≈$nAuthor 且首句≈$nFirst → $newTitle');
+      continue;
+    }
+    if (hits.length > 1) {
+      curatedConflict++;
+      sb.writeln('  [冲突] 作者≈$nAuthor 且首句≈$nFirst 命中 ${hits.length} 个'
+          '（${hits.map((h) => h.rel).join('、')}），不自动改');
+      continue;
+    }
+    final e = hits.single;
+    if (e.parsed?.title == newTitle) {
+      sb.writeln('  [幂等] ${e.rel} 已为「$newTitle」');
+      continue;
+    }
+    apply(e, newTitle, '精选');
+    curatedApplied++;
+  }
+  sb.writeln('  精选改写 $curatedApplied；冲突 $curatedConflict；未找到 $curatedMissing');
+  sb.writeln();
+
+  // 4. 自动规则：同集合 + 归一化标题 + 归一化作者 ≥2 → 标题追加「·首句副题」。
+  var autoGroups = 0, autoApplied = 0, autoSubEmpty = 0;
+  if (!noAuto) {
+    sb.writeln('## 自动副题（同集合同名同作者 ≥2 条）');
+    final groups = <String, List<_SubEntry>>{};
+    for (final e in entries) {
+      final p = e.parsed;
+      if (p == null || p.paragraphs.isEmpty) continue;
+      final nt = _cleanNorm(s2t, p.title);
+      if (nt.isEmpty) continue;
+      final na = _cleanNorm(s2t, p.author);
+      groups
+          .putIfAbsent('${e.collection}\x1f$nt\x1f$na', () => <_SubEntry>[])
+          .add(e);
+    }
+    for (final g in groups.entries) {
+      if (g.value.length < 2) continue;
+      autoGroups++;
+      final labeled = <String>{};
+      for (final e in g.value) {
+        final p = e.parsed!;
+        final sub = _autoSubtitle(p.paragraphs);
+        if (sub.isEmpty) {
+          autoSubEmpty++;
+          sb.writeln('  [无副题] ${e.rel}（首段全为标点）');
+          continue;
+        }
+        if (p.title.endsWith('·$sub')) continue; // 幂等
+        if (!labeled.add(sub)) {
+          sb.writeln('  [副题撞名] ${g.key.split('\x1f').first} 组内多首副题均为'
+              '「$sub」，保留原标题');
+          continue;
+        }
+        apply(e, '${p.title}·$sub', '自动');
+        autoApplied++;
+      }
+    }
+    sb.writeln('  自动组 $autoGroups 组、改写 $autoApplied 条、副题缺失 $autoSubEmpty 条');
+    sb.writeln();
+  }
+
+  // 5. 写盘（仅 dirty 条目；保持 2 空格缩进与无尾随换行）。
+  if (!dryRun) {
+    var failed = 0;
+    for (final e in entries) {
+      if (!e.dirty) continue;
+      try {
+        _writeJson(e.path, e.data);
+      } catch (_) {
+        failed++;
+      }
+    }
+    stderr.writeln('subtitle: 写盘 ${writes - failed} 个（失败 $failed）'
+        '（${sw.elapsed.inSeconds}s）');
+  } else {
+    stderr.writeln('subtitle: dry-run，未写盘（将改 $writes 个）'
+        '（${sw.elapsed.inSeconds}s）');
+  }
+
+  // 6. 报告收尾。
+  sb.writeln();
+  sb.writeln('## 汇总');
+  sb.writeln('蒙学：作者去前缀 $mxAuthorFixed、补题 $mxTitleFixed；'
+      '精选改写 $curatedApplied（冲突 $curatedConflict、未找到 $curatedMissing）；'
+      '自动改写 $autoApplied（组 $autoGroups）；'
+      '合计将改 ${changedRels.length} 个文件${dryRun ? '（dry-run）' : ''}');
+  File(outPath).writeAsStringSync(sb.toString(), encoding: utf8);
+  stderr.writeln('subtitle: 报告已写入 $outPath');
+  stdout.writeln('subtitle 完成: 蒙学 ${mxAuthorFixed + mxTitleFixed}、'
+      '精选 $curatedApplied、自动 $autoApplied，'
+      '合计 ${changedRels.length} 个${dryRun ? '（dry-run，未落盘）' : '（已落盘）'}');
 }

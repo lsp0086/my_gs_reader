@@ -19,6 +19,9 @@ class PoetryRepository extends ChangeNotifier {
   SearchService? search;
   String? errorMessage;
 
+  /// 归一化器（批量导入匹配等场景复用）。
+  S2T get s2t => _s2t;
+
   Future<void> load() async {
     if (status != RepoStatus.loading) return;
     try {

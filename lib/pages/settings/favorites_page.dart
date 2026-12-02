@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:gs_reader/pages/poetry/poem_detail_page.dart';
+import 'package:gs_reader/pages/settings/batch_import_page.dart';
 import 'package:gs_reader/services/favorites_db.dart';
 import 'package:gs_reader/theme/ink_theme.dart';
 import 'package:gs_reader/widgets/ink_page_scaffold.dart';
@@ -20,6 +21,14 @@ class FavoritesPage extends StatelessWidget {
 
     return InkPageScaffold(
       title: '收藏',
+      // 右上角批量导入入口（粘贴清单模糊匹配后批量加入收藏）。
+      trailing: IconButton(
+        icon: const Icon(Icons.playlist_add,
+            size: 21, color: InkColors.inkSoft),
+        tooltip: '批量导入收藏',
+        onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const BatchImportPage())),
+      ),
       body: entries.isEmpty
           ? const Center(
               child: Column(

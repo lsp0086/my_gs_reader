@@ -9,16 +9,20 @@ import 'dart:io' show ZLibCodec;
 import 'dart:isolate' show Isolate, TransferableTypedData;
 import 'dart:typed_data';
 
-import 'package:gs_reader/data/gspk_format.dart';
 import 'package:gs_reader/data/gspk_reader.dart';
 import 'package:gs_reader/data/native_crypto.dart';
 import 'package:gs_reader/data/s2t.dart';
+import 'package:gs_reader/data/text_sim.dart';
 
 class SearchHit {
-  SearchHit(this.index, {this.titleHit = false, this.authorHit = false});
+  SearchHit(this.index,
+      {this.titleHit = false, this.authorHit = false, this.isFuzzy = false});
   final int index;
   final bool titleHit;
   final bool authorHit;
+
+  /// 模糊回退命中（子串零命中时的标题相似度匹配）。
+  final bool isFuzzy;
 }
 
 class SearchService {
@@ -59,7 +63,56 @@ class SearchService {
         if (seen.add(i)) hits.add(SearchHit(i, authorHit: true));
       }
     }
+    // 子串零命中：回退模糊标题匹配（≥2 字才触发）。
+    if (hits.isEmpty && norm.length >= 2) {
+      return _fuzzyTitleSearch(norm);
+    }
     return hits;
+  }
+
+  // ---- 模糊标题回退 ----
+
+  List<String>? _normTitleList;
+
+  /// 每条目的归一化标题切片（末条 end = normTitles.length）。
+  List<String> _normTitles() {
+    final m = _readerMeta();
+    return _normTitleList ??= List<String>.generate(m.collIds.length, (i) {
+      final norm = m.normTitles;
+      final prefix = m.titleUtf16Prefix;
+      final end = i + 1 < prefix.length ? prefix[i + 1] : norm.length;
+      return norm.substring(prefix[i], end);
+    }, growable: false);
+  }
+
+  /// 模糊标题回退：全标题相似度扫描（含去间隔号比较），≥0.60 取 top 12。
+  /// 仅在子串零命中时触发；单次全扫约 10–30ms，主 isolate 可接受。
+  List<SearchHit> _fuzzyTitleSearch(String norm,
+      {int limit = 12, double minScore = 0.6}) {
+    final titles = _normTitles();
+    final normFlat = flattenForMatch(norm);
+    final scored = <(int, double)>[];
+    for (var i = 0; i < titles.length; i++) {
+      final t = titles[i];
+      if (t.isEmpty) continue;
+      final tFlat = flattenForMatch(t);
+      var s = runeSimilarity(norm, t);
+      final sf = runeSimilarity(normFlat, tFlat);
+      if (sf > s) s = sf;
+      // 词牌·副题：查询与词牌段比较（牌名错字场景）。
+      final ti = t.indexOf(kTitleSepRe);
+      if (ti > 0) {
+        final sb =
+            runeSimilarity(normFlat, flattenForMatch(t.substring(0, ti)));
+        if (sb > s) s = sb;
+      }
+      if (s >= minScore) scored.add((i, s));
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    return [
+      for (final (i, _) in scored.take(limit))
+        SearchHit(i, titleHit: true, isFuzzy: true)
+    ];
   }
 
   /// 全文搜索：isolate 内按 chunk 解压扫描正文，返回条目下标列表。
