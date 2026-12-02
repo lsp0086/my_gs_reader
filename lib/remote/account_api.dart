@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'server_config.dart';
+import 'tls_fallback.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message, {this.statusCode});
@@ -160,24 +161,16 @@ class AccountApi extends ChangeNotifier {
     final payload = utf8.encode(jsonEncode(body ?? {}));
     late http.Response resp;
     try {
-      switch (method) {
-        case 'GET':
-          resp = await http.get(_uri(path), headers: headers).timeout(_timeout);
-        case 'POST':
-          resp =
-              await http.post(_uri(path), headers: headers, body: payload).timeout(_timeout);
-        case 'PUT':
-          resp =
-              await http.put(_uri(path), headers: headers, body: payload).timeout(_timeout);
-        default:
-          throw StateError('不支持的方法: $method');
-      }
+      resp = await _request(method, _uri(path), headers, payload);
     } on TimeoutException {
       throw const ApiException('连接超时，请稍后再试');
     } on SocketException {
       throw const ApiException('无法连接服务器，请检查地址与网络');
     } on http.ClientException {
       throw const ApiException('网络请求失败，请稍后再试');
+    } on HandshakeException {
+      // 证书校验失败且 DoH 直连重试也无效（中间人代理/自签证书）
+      throw const ApiException(kTlsVerifyFailedHint);
     }
 
     Map<String, dynamic> data;
@@ -195,5 +188,47 @@ class AccountApi extends ChangeNotifier {
       );
     }
     return data;
+  }
+
+  /// 发请求；证书校验失败（DNS 劫持，见 tls_fallback.dart）时
+  /// 改用 DoH 直连真实 IP 重试一次。
+  Future<http.Response> _request(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    List<int> payload,
+  ) async {
+    try {
+      final client = http.Client();
+      try {
+        return await _doSend(client, method, uri, headers, payload);
+      } finally {
+        client.close();
+      }
+    } on HandshakeException catch (e) {
+      if (!isCertVerifyFailure(e)) rethrow;
+      final pinned = await resolvePinnedClient(uri.host);
+      if (pinned == null) rethrow;
+      return _doSend(pinned, method, uri, headers, payload);
+    }
+  }
+
+  Future<http.Response> _doSend(
+    http.Client client,
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    List<int> payload,
+  ) async {
+    switch (method) {
+      case 'GET':
+        return client.get(uri, headers: headers).timeout(_timeout);
+      case 'POST':
+        return client.post(uri, headers: headers, body: payload).timeout(_timeout);
+      case 'PUT':
+        return client.put(uri, headers: headers, body: payload).timeout(_timeout);
+      default:
+        throw StateError('不支持的方法: $method');
+    }
   }
 }

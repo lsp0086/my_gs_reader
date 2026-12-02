@@ -8,12 +8,14 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:gs_reader/data/poetry_repository.dart';
 import 'package:gs_reader/remote/account_api.dart';
 import 'package:gs_reader/remote/backup_crypto.dart';
 import 'package:gs_reader/remote/favorite_sync.dart';
+import 'package:gs_reader/remote/tls_fallback.dart';
 import 'package:gs_reader/remote/webdav_client.dart';
 import 'package:gs_reader/services/favorites_db.dart';
 import 'package:gs_reader/theme/ink_theme.dart';
@@ -720,6 +722,7 @@ String _errorText(Object e) {
   if (e is ApiException) return e.message;
   if (e is WebDavException) return e.message;
   if (e is FormatException) return e.message;
+  if (e is HandshakeException) return kTlsVerifyFailedHint;
   return '出错了：$e';
 }
 

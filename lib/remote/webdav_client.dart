@@ -7,8 +7,11 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
+
+import 'tls_fallback.dart';
 
 class WebDavException implements Exception {
   const WebDavException(this.message, {this.statusCode});
@@ -78,6 +81,19 @@ class WebDavClient {
     return _ownClient ??= http.Client();
   }
 
+  /// 执行请求；遇证书校验失败（典型为 WiFi/运营商 DNS 劫持，见 tls_fallback.dart）
+  /// 时，改用 DoH 直连真实 IP 重试一次。op 内部每次调用都要新建请求对象。
+  Future<T> _run<T>(Future<T> Function(http.Client client) op) async {
+    try {
+      return await op(_client);
+    } on HandshakeException catch (e) {
+      if (!isCertVerifyFailure(e)) rethrow;
+      final pinned = await resolvePinnedClient(Uri.parse(baseUrl).host);
+      if (pinned == null) rethrow;
+      return op(pinned);
+    }
+  }
+
   /// 逐级创建目录（已存在则跳过）。
   Future<void> mkdirp(String dirPath) async {
     final segments = normalizePath(dirPath).split('/')
@@ -85,9 +101,12 @@ class WebDavClient {
     var current = '';
     for (final seg in segments) {
       current = '$current/$seg';
-      final resp = await _client.send(http.Request('MKCOL', _uri(current))
-        ..headers['Authorization'] = _auth);
-      await resp.stream.drain<void>();
+      final resp = await _run((client) async {
+        final r = await client.send(http.Request('MKCOL', _uri(current))
+          ..headers['Authorization'] = _auth);
+        await r.stream.drain<void>();
+        return r;
+      });
       // 201 创建 / 405 已存在 / 301 服务端重定向归一，均视为成功
       if (resp.statusCode == 201 || resp.statusCode == 405) continue;
       if (resp.statusCode == 404 || resp.statusCode == 409) {
@@ -109,10 +128,14 @@ class WebDavClient {
 
   /// 文件是否存在（PROPFIND Depth:0；207 存在 / 404 不存在）。
   Future<bool> exists(String path) async {
-    final resp = await _client.send(http.Request('PROPFIND', _uri(normalizePath(path)))
-      ..headers['Authorization'] = _auth
-      ..headers['Depth'] = '0');
-    await resp.stream.drain<void>();
+    final resp = await _run((client) async {
+      final r = await client.send(http.Request(
+              'PROPFIND', _uri(normalizePath(path)))
+        ..headers['Authorization'] = _auth
+        ..headers['Depth'] = '0');
+      await r.stream.drain<void>();
+      return r;
+    });
     if (resp.statusCode == 207) return true;
     if (resp.statusCode == 404) return false;
     if (resp.statusCode == 401) {
@@ -129,14 +152,14 @@ class WebDavClient {
         ? normalized.substring(0, normalized.lastIndexOf('/'))
         : '';
     if (dir.isNotEmpty) await mkdirp(dir);
-    final resp = await _client.put(
-      _uri(normalized),
-      headers: {
-        'Authorization': _auth,
-        'Content-Type': 'application/octet-stream',
-      },
-      body: utf8.encode(content),
-    );
+    final resp = await _run((client) => client.put(
+          _uri(normalized),
+          headers: {
+            'Authorization': _auth,
+            'Content-Type': 'application/octet-stream',
+          },
+          body: utf8.encode(content),
+        ));
     if (resp.statusCode == 401) {
       throw const WebDavException('账号或密码不正确（401）', statusCode: 401);
     }
@@ -148,10 +171,10 @@ class WebDavClient {
 
   /// 下载文本；不存在时抛 WebDavException('云端没有备份文件')。
   Future<String> getString(String path) async {
-    final resp = await _client.get(
-      _uri(normalizePath(path)),
-      headers: {'Authorization': _auth},
-    );
+    final resp = await _run((client) => client.get(
+          _uri(normalizePath(path)),
+          headers: {'Authorization': _auth},
+        ));
     if (resp.statusCode == 404) {
       throw const WebDavException('云端没有备份文件', statusCode: 404);
     }
