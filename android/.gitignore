@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# 固定调试签名用的 debug keystore（非敏感，需入库保证跨机器签名一致）
+!app/debug.keystore

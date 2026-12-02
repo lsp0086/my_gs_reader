@@ -19,6 +19,18 @@ android {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
+    signingConfigs {
+        // Pin debug signing to the in-repo keystore so the signature is stable
+        // across machines/rebuilds (otherwise AGP regenerates ~/.android/debug.keystore,
+        // which triggers "signature mismatch, uninstall to reinstall" every time).
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.gsreader.gs_reader"
