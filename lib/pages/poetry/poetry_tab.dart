@@ -304,7 +304,13 @@ class _CollectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
+      // 本地 Material：让 Ink 装饰/水波纹画在本卡片的 ink 层（裁剪到卡片边界），
+      // 而不是根 Material 的全屏 ink 层——否则列表上滚时卡片背景会越过 ListView
+      // 视口往上画，透到状态栏与「诗文」标题之间（内容被视口裁掉、背景却没有）。
+      child: Material(
+        color: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: Ink(
@@ -348,6 +354,7 @@ class _CollectionCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

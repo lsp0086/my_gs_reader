@@ -478,10 +478,15 @@ class _ActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Ink(
+    // 本地 Material：把 Ink 装饰约束在本卡片的 ink 层（随 ListView 视口裁剪），
+    // 否则会画到根 Material 的全屏 ink 层，上滚时透到页面顶部安全区外。
+    return Material(
+      color: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Ink(
         decoration: BoxDecoration(
           color: InkColors.card,
           borderRadius: BorderRadius.circular(10),
@@ -521,6 +526,7 @@ class _ActionCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
