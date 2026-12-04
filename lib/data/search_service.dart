@@ -31,43 +31,74 @@ class SearchService {
   final GspkReader _reader;
   final S2T _s2t;
 
-  /// 即时搜索：标题/作者子串匹配，返回标题命中在前、作者命中在后的列表。
+  /// 即时搜索：标题/作者子串匹配。
+  /// 排序（兜底 limit 前的重排）：标题精确等值 > 标题前缀 > 标题包含 > 作者命中，
+  /// 避免高频词（水调歌头/满江红/清明/登高）的子串噪声把目标名篇挤出前 limit 条。
   List<SearchHit> quickSearch(String query, {int limit = 120}) {
     final norm = _s2t.normalize(query.trim());
     if (norm.isEmpty) return const [];
     final meta = _readerMeta();
-    final hits = <SearchHit>[];
+    final titleHits = <SearchHit>[];
+    final authorHits = <SearchHit>[];
     final seen = <int>{};
 
-    // 标题：在归一化标题大字符串上反复定位。
+    // 标题：在归一化标题大字符串上反复定位（预采集 limit*8，供重排挑选）。
+    final collectCap = limit * 8;
     var from = 0;
-    while (hits.length < limit) {
+    while (titleHits.length < collectCap) {
       final p = meta.normTitles.indexOf(norm, from);
       if (p < 0) break;
       from = p + norm.length;
       final i = _itemForPrefixPos(meta.titleUtf16Prefix, p);
       if (i >= 0 && seen.add(i)) {
-        hits.add(SearchHit(i, titleHit: true));
+        titleHits.add(SearchHit(i, titleHit: true));
       }
     }
     // 作者。
     from = 0;
-    while (hits.length < limit) {
+    while (authorHits.length < collectCap) {
       final p = meta.normAuthors.indexOf(norm, from);
       if (p < 0) break;
       from = p + norm.length;
       final id = _itemForPrefixPos(meta.authorUtf16Prefix, p);
       if (id < 0) continue;
       for (final i in _reader.authorIndex[id]) {
-        if (hits.length >= limit) break;
-        if (seen.add(i)) hits.add(SearchHit(i, authorHit: true));
+        if (authorHits.length >= collectCap) break;
+        if (seen.add(i)) authorHits.add(SearchHit(i, authorHit: true));
       }
     }
-    // 子串零命中：回退模糊标题匹配（≥2 字才触发）。
-    if (hits.isEmpty && norm.length >= 2) {
-      return _fuzzyTitleSearch(norm);
+    if (titleHits.isEmpty && authorHits.isEmpty) {
+      // 子串零命中：回退模糊标题匹配（≥2 字才触发）。
+      if (norm.length >= 2) return _fuzzyTitleSearch(norm);
+      return const [];
     }
-    return hits;
+    // 重排：标题等值 > 标题前缀 > 其余标题命中 > 作者命中。
+    final exact = <SearchHit>[], prefix = <SearchHit>[], rest = <SearchHit>[];
+    for (final h in titleHits) {
+      final t = _normTitleAt(h.index);
+      if (t == norm) {
+        exact.add(h);
+      } else if (t.startsWith(norm)) {
+        prefix.add(h);
+      } else {
+        rest.add(h);
+      }
+    }
+    return [
+      ...exact,
+      ...prefix,
+      ...rest,
+      ...authorHits,
+    ].take(limit).toList();
+  }
+
+  /// 条目归一化标题切片（懒缓存，重排时用）。
+  List<String>? _normTitleCache;
+
+  String _normTitleAt(int i) {
+    final m = _readerMeta();
+    final cache = _normTitleCache ??= _normTitles();
+    return cache[i];
   }
 
   // ---- 模糊标题回退 ----
