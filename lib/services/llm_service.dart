@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:gs_reader/data/gspk_reader.dart';
+import 'package:gs_reader/services/llm_cache.dart';
 import 'package:gs_reader/services/settings_store.dart';
 
 class LlmException implements Exception {
@@ -15,9 +16,10 @@ class LlmException implements Exception {
 }
 
 class LlmService {
-  LlmService(this._settings);
+  LlmService(this._settings, this._cache);
 
   final SettingsStore _settings;
+  final LlmCache _cache;
 
   static const _systemPrompt =
       '你是一位古典文学学者。用户会给出诗词原文，请按以下三段输出，使用简体中文，'
@@ -27,7 +29,11 @@ class LlmService {
       '【赏析】简要点评意境与艺术手法。';
 
   /// 返回解析结果文本；配置缺失或请求失败抛 LlmException。
+  /// 命中缓存直接返回，成功后写入缓存（失败不写入，重试仍会请求）。
   Future<String> explainPoem(Poem poem) async {
+    final cacheKey = LlmCache.keyOf(_settings, poem);
+    final cached = _cache.lookup(cacheKey);
+    if (cached != null) return cached;
     if (!_settings.apiConfigured) {
       throw LlmException('尚未配置 API，请到「设置 → API 接入」填写');
     }
@@ -75,7 +81,9 @@ class LlmService {
       final j = json.decode(utf8.decode(response.bodyBytes));
       final content = j['choices']?[0]?['message']?['content'];
       if (content is String && content.trim().isNotEmpty) {
-        return content.trim();
+        final text = content.trim();
+        _cache.put(cacheKey, text);
+        return text;
       }
       throw LlmException('接口未返回解析内容');
     } on LlmException {

@@ -7,6 +7,7 @@ import 'package:gs_reader/data/poetry_repository.dart';
 import 'package:gs_reader/data/s2t.dart';
 import 'package:gs_reader/services/backup_service.dart';
 import 'package:gs_reader/services/favorites_db.dart';
+import 'package:gs_reader/services/llm_cache.dart';
 import 'package:gs_reader/services/llm_service.dart';
 import 'package:gs_reader/services/settings_store.dart';
 import 'package:gs_reader/theme/ink_theme.dart';
@@ -80,6 +81,15 @@ Future<void> main() async {
     fav = FavoritesService.inMemory();
   }
 
+  LlmCache llmCache;
+  try {
+    llmCache = await LlmCache.open();
+  } catch (e) {
+    // 兜底：缓存不可用时退化为内存缓存，不影响解析功能。
+    debugPrint('LlmCache.open 失败，使用内存库: $e');
+    llmCache = LlmCache.inMemory();
+  }
+
   runApp(
     MultiProvider(
       providers: [
@@ -89,7 +99,7 @@ Future<void> main() async {
         Provider<S2T>.value(value: s2t),
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: fav),
-        Provider(create: (_) => LlmService(settings)),
+        Provider(create: (_) => LlmService(settings, llmCache)),
         Provider(create: (_) => BackupService(fav)),
       ],
       child: const ReaderApp(),
