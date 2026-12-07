@@ -59,12 +59,11 @@ const Map<String, String> kAuthorDynasty = {
   '贺铸': '宋', '晏几道': '宋', '柳永': '宋', '张炎': '宋', '叶绍翁': '宋',
   '蒋兴祖女': '宋', '苏麟': '宋', '张在': '宋', '罗公升': '宋', '朱服': '宋',
   '赵佶': '宋', '赵普（旧题）': '宋',
-  // 辽 / 金（本库无独立集合，入元明清诗）
-  '萧观音': '元明清', '寺公大师': '元明清',
-  '丘处机': '元明清', '吴激': '元明清', '蔡松年': '元明清',
-  '段克己': '元明清', '段成己': '元明清', '元好问': '元明清',
+  // 辽 / 金（独立集合）
+  '萧观音': '辽', '寺公大师': '辽',
+  '吴激': '金', '蔡松年': '金', '段克己': '金', '段成己': '金', '元好问': '金',
   // 元
-  '张养浩': '元', '萨都剌': '元', '白朴': '元', '管道升': '元',
+  '丘处机': '元', '张养浩': '元', '萨都剌': '元', '白朴': '元', '管道升': '元',
   '张可久': '元', '王和卿': '元', '杨维桢': '元', '虞集': '元',
   '耶律楚材': '元', '刘因': '元', '王冕': '元',
   // 明
@@ -102,7 +101,7 @@ const List<String> kQuTones = [
 
 /// 元曲集合显式收录（非宫调前缀但确定是散曲/杂剧）。
 /// 注意：风入松、满江红等词牌与曲牌重名，词牌作品（如虞集《风入松》、
-/// 萨都剌《满江红》）按「词」归 元明清诗，不在此列。
+/// 萨都剌《满江红》）按「词」的归类处理（清→清诗），不在此列。
 const Map<String, String> kQuExplicit = {
   '朝天子·咏喇叭': '朝天子·咏喇叭',
   '人月圆·山中书事': '人月圆·山中书事',
@@ -115,7 +114,8 @@ const Set<String> kCiExtra = {'杏花天影'};
 
 /// 词补写注释的精选集合（不含上游大数据集合）。
 const List<String> kCuratedCollections = [
-  '五代诗词', '宋诗', '元明清诗', '汉魏六朝诗', '曹操诗集', '水墨唐诗',
+  '五代诗词', '宋诗', '元诗', '明诗', '清诗', '金诗', '辽诗',
+  '汉魏六朝诗', '曹操诗集', '水墨唐诗',
   '纳兰性德', '近现代诗', '古诗十九首', '古逸歌谣',
 ];
 
@@ -478,7 +478,7 @@ void _cmdClassify(String root, bool dryRun) {
 String _dupKey(S2T s2t, String title, String author) =>
     '${s2t.normalize(title)}\x1f${s2t.normalize(author)}';
 
-/// 佚名篇回退归类：敦煌曲子→全唐诗；先秦歌谣→古逸歌谣；明俗曲→元明清诗；
+/// 佚名篇回退归类：敦煌曲子→全唐诗；先秦歌谣→古逸歌谣；明俗曲→明诗；
 /// 《水浒传》等小说引诗与唐铜官窑瓷诗→相应集合；网络伪托→null（留网络拾遗）；
 /// 其余乐府/童谣→汉魏六朝诗。
 String? _anonFallbackCollection(String title, List objs, String path) {
@@ -499,10 +499,10 @@ String? _anonFallbackCollection(String title, List objs, String path) {
   if (title.startsWith('月儿弯弯照九州')) return null; // 江南童谣，断代存疑
   // 唐宋明清有可靠断代者。
   if (title.startsWith('君生我未生')) return '全唐诗'; // 唐长沙铜官窑瓷诗
-  if (title.contains('水浒') || name.contains('水浒')) return '元明清诗';
+  if (title.contains('水浒') || name.contains('水浒')) return '明诗';
   for (final k in const ['赤日炎炎似火烧', '浔阳楼反诗', '藏头诗·芦花丛里一扁舟',
       '打鱼一世蓼儿洼', '石碣村歌']) {
-    if (title.contains(k)) return '元明清诗';
+    if (title.contains(k)) return '明诗';
   }
   for (final k in const ['唐天宝中童谣', '唐武后时童谣']) {
     if (title.contains(k)) return '全唐诗';
@@ -510,7 +510,7 @@ String? _anonFallbackCollection(String title, List objs, String path) {
   // 明代俗曲（冯梦龙《山歌》/《挂枝儿》等）。
   for (final k in const ['挂枝儿', '劈破玉歌', '锁南枝', '驻云飞', '罗江怨', '山歌']) {
     if (title.startsWith(k) || title.contains('·') && title.split('·').first == k) {
-      return '元明清诗';
+      return '明诗';
     }
   }
   // 先秦歌谣（周/春秋战国/楚/秦/晋国早年）。
@@ -555,14 +555,17 @@ String _routeCollection(String dynasty, String title, String author,
       final isCi = title.contains('·') &&
           (ciPai.contains(head) || kCiExtra.contains(head));
       return isCi ? '宋词' : '宋诗';
-    case '元明清':
-      return '元明清诗';
+    case '辽':
+      return '辽诗';
+    case '金':
+      return '金诗';
     case '元':
       if (kQuTones.any((t) => title.startsWith(t))) return '元曲';
-      return '元明清诗';
+      return '元诗';
     case '明':
+      return '明诗';
     case '清':
-      return '元明清诗';
+      return '清诗';
     case '近现代':
       return '近现代诗';
     default:

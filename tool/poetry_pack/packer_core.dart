@@ -128,7 +128,7 @@ CorpusItem? _parseItem(Map o, String collection, String fallbackTitle) {
 ///
 /// 去重键为「繁→简归一化后的 标题+作者+正文」（不含集合与注释）：
 /// - 简繁体同一首诗只保留一篇（如 全唐诗/州橋 与 网络拾遗/州桥）；
-/// - 同文跨集合只保留一篇（如 网络拾遗×宋诗、网络拾遗×元明清诗）；
+/// - 同文跨集合只保留一篇（如 网络拾遗×宋诗、网络拾遗×明诗）；
 /// - 同文不同注本只保留一篇，且优先保留带注释的版本。
 List<CorpusItem> dedupAndSort(List<CorpusItem> items, PackStats stats, S2T s2t) {
   final kept = <String, CorpusItem>{};
