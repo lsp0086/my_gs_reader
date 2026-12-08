@@ -1,7 +1,7 @@
 /// 语料维护 CLI：多首拆分 / 朝代归类 / 繁体转简体 / 注释补写 / 缺失清单 /
 /// 全库查重去重（繁简、跨集合、同文不同题、异名同文）、同题查重去重
 /// （先列同题清单再比正文，异文收敛到最主流版本）、同名副标题补写
-/// （精选表 + 同集合同名同作者自动加首句副题 + 蒙学格式修复）。
+/// （精选表 + 同作者同基题跨集合自动加首句副题 + 蒙学格式修复）。
 ///
 /// 用法：
 /// ```
@@ -95,8 +95,21 @@ const Map<String, String> kAuthorDynasty = {
 
 /// 元散曲宫调前缀（命中即入 元曲 集合）。
 const List<String> kQuTones = [
-  '中吕·', '仙吕·', '南吕·', '正宫·', '越调·', '双调·', '商调·',
-  '黄钟·', '般涉·', '大石·', '歇指·', '高平·', '角调·', '道宫·', '宫调·',
+  '中吕·',
+  '仙吕·',
+  '南吕·',
+  '正宫·',
+  '越调·',
+  '双调·',
+  '商调·',
+  '黄钟·',
+  '般涉·',
+  '大石·',
+  '歇指·',
+  '高平·',
+  '角调·',
+  '道宫·',
+  '宫调·',
 ];
 
 /// 元曲集合显式收录（非宫调前缀但确定是散曲/杂剧）。
@@ -114,9 +127,20 @@ const Set<String> kCiExtra = {'杏花天影'};
 
 /// 词补写注释的精选集合（不含上游大数据集合）。
 const List<String> kCuratedCollections = [
-  '五代诗词', '宋诗', '元诗', '明诗', '清诗', '金诗', '辽诗',
-  '汉魏六朝诗', '曹操诗集', '水墨唐诗',
-  '纳兰性德', '近现代诗', '古诗十九首', '古逸歌谣',
+  '五代诗词',
+  '宋诗',
+  '元诗',
+  '明诗',
+  '清诗',
+  '金诗',
+  '辽诗',
+  '汉魏六朝诗',
+  '曹操诗集',
+  '水墨唐诗',
+  '纳兰性德',
+  '近现代诗',
+  '古诗十九首',
+  '古逸歌谣',
 ];
 
 final RegExp _labelRe = RegExp(r'^([^：:]{1,20})[：:]\s*(.+)$', dotAll: true);
@@ -126,13 +150,26 @@ final RegExp _countSuffixRe = RegExp(r'（[^）]*(?:首|选|全帙|俱全)[^）]
 
 /// 标题里的「（N首）/（…N曲）」计数后缀（无段标签的组诗用）。
 final RegExp _countNRe = RegExp(
-    r'（[^）]*?([0-9]{1,3}|[一二三四五六七八九十]{1,3})\s*(首|曲)[^）]*）$');
+  r'（[^）]*?([0-9]{1,3}|[一二三四五六七八九十]{1,3})\s*(首|曲)[^）]*）$',
+);
 final RegExp _inlineZhiRe = RegExp(r'（之[一二三四五六七八九十]+）');
 
 /// 中文数字 → int（≤99）。
 int _cnNum(String s) {
-  const d = {'零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5,
-    '六': 6, '七': 7, '八': 8, '九': 9, '十': 10};
+  const d = {
+    '零': 0,
+    '一': 1,
+    '二': 2,
+    '两': 2,
+    '三': 3,
+    '四': 4,
+    '五': 5,
+    '六': 6,
+    '七': 7,
+    '八': 8,
+    '九': 9,
+    '十': 10,
+  };
   if (int.tryParse(s) != null) return int.parse(s);
   if (s.length == 1) return d[s] ?? -1;
   if (s.startsWith('十')) return 10 + (d[s[1]] ?? 0);
@@ -143,9 +180,11 @@ int _cnNum(String s) {
 
 void main(List<String> args) {
   if (args.isEmpty) {
-    stderr.writeln('用法: dart run tool/corpus_tool.dart '
-        '<split|classify|tosimp|apply-notes|list-missing|dedup> '
-        '[--root chinese-poetry] [--dry-run]');
+    stderr.writeln(
+      '用法: dart run tool/corpus_tool.dart '
+      '<split|classify|tosimp|apply-notes|list-missing|dedup> '
+      '[--root chinese-poetry] [--dry-run]',
+    );
     exit(1);
   }
   final argv = [...args];
@@ -174,14 +213,27 @@ void main(List<String> args) {
     case 'list-missing':
       _cmdListMissing(root, flags['out'] ?? '');
     case 'dedup':
-      _cmdDedup(root, flags['out'] ?? 'dedup_report.txt',
-          flags['coll'] ?? '', flags.containsKey('delete'), dryRun);
+      _cmdDedup(
+        root,
+        flags['out'] ?? 'dedup_report.txt',
+        flags['coll'] ?? '',
+        flags.containsKey('delete'),
+        dryRun,
+      );
     case 'dedup-title':
-      _cmdDedupTitle(root, flags['out'] ?? 'dedup_title_report.txt',
-          flags.containsKey('delete'), dryRun);
+      _cmdDedupTitle(
+        root,
+        flags['out'] ?? 'dedup_title_report.txt',
+        flags.containsKey('delete'),
+        dryRun,
+      );
     case 'subtitle':
-      _cmdSubtitle(root, flags['out'] ?? 'subtitle_report.txt',
-          flags.containsKey('no-auto'), dryRun);
+      _cmdSubtitle(
+        root,
+        flags['out'] ?? 'subtitle_report.txt',
+        flags.containsKey('no-auto'),
+        dryRun,
+      );
     default:
       stderr.writeln('未知命令: $cmd');
       exit(1);
@@ -192,7 +244,9 @@ void main(List<String> args) {
 
 List<File> _scanJson(String root) {
   final files = <File>[];
-  for (final e in Directory(root).listSync(recursive: true, followLinks: false)) {
+  for (final e in Directory(
+    root,
+  ).listSync(recursive: true, followLinks: false)) {
     if (e is! File) continue;
     final name = e.uri.pathSegments.last;
     if (name.startsWith('.') || name.startsWith('author')) continue;
@@ -208,8 +262,9 @@ String _rel(String root, String path) => path.substring(root.length + 1);
 /// 以 2 空格缩进、确保中文不转义写回（与现有语料文件一致，无尾随换行）。
 void _writeJson(String path, Object? data) {
   File(path).writeAsStringSync(
-      const JsonEncoder.withIndent('  ').convert(data),
-      encoding: utf8);
+    const JsonEncoder.withIndent('  ').convert(data),
+    encoding: utf8,
+  );
 }
 
 bool _hasNotes(dynamic o) {
@@ -301,8 +356,10 @@ void _cmdSplit(String root, bool dryRun) {
         if (wrote > 0 && !dryRun) f.deleteSync();
         if (wrote > 0) {
           files++;
-          stdout.writeln('拆分（计数） ${_rel(root, f.path)}: $title → $wrote 首'
-              '${dryRun ? '（dry-run）' : ''}');
+          stdout.writeln(
+            '拆分（计数） ${_rel(root, f.path)}: $title → $wrote 首'
+            '${dryRun ? '（dry-run）' : ''}',
+          );
         }
         continue;
       }
@@ -355,11 +412,15 @@ void _cmdSplit(String root, bool dryRun) {
     if (wrote > 0 && !dryRun) f.deleteSync();
     if (wrote > 0) {
       files++;
-      stdout.writeln('拆分 ${_rel(root, f.path)}: $title → $wrote 首'
-          '${dryRun ? '（dry-run）' : ''}');
+      stdout.writeln(
+        '拆分 ${_rel(root, f.path)}: $title → $wrote 首'
+        '${dryRun ? '（dry-run）' : ''}',
+      );
     }
   }
-  stdout.writeln('split 完成: $files 个文件拆出 $parts 首${dryRun ? '（dry-run，未落盘）' : ''}');
+  stdout.writeln(
+    'split 完成: $files 个文件拆出 $parts 首${dryRun ? '（dry-run，未落盘）' : ''}',
+  );
 }
 
 // ---- classify ----
@@ -390,8 +451,11 @@ void _cmdClassify(String root, bool dryRun) {
     final objs = data is List ? data : [data];
     for (final o in objs) {
       if (o is! Map) continue;
-      final key = _dupKey(s2t, o['title'] as String? ?? '',
-          o['author'] as String? ?? '');
+      final key = _dupKey(
+        s2t,
+        o['title'] as String? ?? '',
+        o['author'] as String? ?? '',
+      );
       index.putIfAbsent(key, () => f.path);
     }
   }
@@ -404,12 +468,13 @@ void _cmdClassify(String root, bool dryRun) {
   final moved = <String, int>{};
   var kept = 0, dupMerged = 0, dupDropped = 0;
   final unmapped = <String>{};
-  for (final f in Directory(netDir)
-      .listSync()
-      .whereType<File>()
-      .where((f) => f.uri.pathSegments.last.endsWith('.json'))
-      .toList()
-    ..sort((a, b) => a.path.compareTo(b.path))) {
+  for (final f
+      in Directory(netDir)
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.uri.pathSegments.last.endsWith('.json'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path))) {
     final data = json.decode(f.readAsStringSync(encoding: utf8));
     final objs = data is List ? data : [data];
     final title = (objs.first as Map)['title'] as String? ?? '';
@@ -437,7 +502,9 @@ void _cmdClassify(String root, bool dryRun) {
     final rel = _rel(root, f.path);
     if (existing != null) {
       // 同篇已在库：目标无注释而源有 → 合并；否则直接去重删除。
-      final exData = json.decode(File(existing).readAsStringSync(encoding: utf8));
+      final exData = json.decode(
+        File(existing).readAsStringSync(encoding: utf8),
+      );
       if (!_hasNotes(exData) && _hasNotes(objs.first)) {
         if (exData is Map && !dryRun) {
           exData['notes'] = (objs.first as Map)['notes'];
@@ -453,25 +520,33 @@ void _cmdClassify(String root, bool dryRun) {
       continue;
     }
     final targetDir = Directory('$root/$collection');
-    if (!targetDir.existsSync() && !dryRun) targetDir.createSync(recursive: true);
+    if (!targetDir.existsSync() && !dryRun)
+      targetDir.createSync(recursive: true);
     final dst = '${targetDir.path}/${f.uri.pathSegments.last}';
     if (File(dst).existsSync()) {
       stderr.writeln('目标同名文件已存在，跳过: $rel');
       continue;
     }
     if (!dryRun) {
-      final r = Process.runSync('git', ['mv', rel, _rel(root, dst)],
-          workingDirectory: root);
+      final r = Process.runSync('git', [
+        'mv',
+        rel,
+        _rel(root, dst),
+      ], workingDirectory: root);
       if (r.exitCode != 0) f.renameSync(dst); // 未跟踪文件回退普通移动
     }
     moved[collection] = (moved[collection] ?? 0) + 1;
     stdout.writeln('迁移 $rel → $collection${dryRun ? '（dry-run）' : ''}');
   }
-  stdout.writeln('classify 完成: 迁入 ${moved.entries.map((e) => '${e.key}×${e.value}').join(', ')}'
-      '；合并 $dupMerged；去重删 $dupDropped；留网络拾遗 $kept');
+  stdout.writeln(
+    'classify 完成: 迁入 ${moved.entries.map((e) => '${e.key}×${e.value}').join(', ')}'
+    '；合并 $dupMerged；去重删 $dupDropped；留网络拾遗 $kept',
+  );
   if (unmapped.isNotEmpty) {
-    stdout.writeln('未映射作者（留在网络拾遗，共 ${unmapped.length} 人）: '
-        '${unmapped.toList()..sort()}');
+    stdout.writeln(
+      '未映射作者（留在网络拾遗，共 ${unmapped.length} 人）: '
+      '${unmapped.toList()..sort()}',
+    );
   }
 }
 
@@ -500,8 +575,13 @@ String? _anonFallbackCollection(String title, List objs, String path) {
   // 唐宋明清有可靠断代者。
   if (title.startsWith('君生我未生')) return '全唐诗'; // 唐长沙铜官窑瓷诗
   if (title.contains('水浒') || name.contains('水浒')) return '明诗';
-  for (final k in const ['赤日炎炎似火烧', '浔阳楼反诗', '藏头诗·芦花丛里一扁舟',
-      '打鱼一世蓼儿洼', '石碣村歌']) {
+  for (final k in const [
+    '赤日炎炎似火烧',
+    '浔阳楼反诗',
+    '藏头诗·芦花丛里一扁舟',
+    '打鱼一世蓼儿洼',
+    '石碣村歌',
+  ]) {
     if (title.contains(k)) return '明诗';
   }
   for (final k in const ['唐天宝中童谣', '唐武后时童谣']) {
@@ -509,13 +589,21 @@ String? _anonFallbackCollection(String title, List objs, String path) {
   }
   // 明代俗曲（冯梦龙《山歌》/《挂枝儿》等）。
   for (final k in const ['挂枝儿', '劈破玉歌', '锁南枝', '驻云飞', '罗江怨', '山歌']) {
-    if (title.startsWith(k) || title.contains('·') && title.split('·').first == k) {
+    if (title.startsWith(k) ||
+        title.contains('·') && title.split('·').first == k) {
       return '明诗';
     }
   }
   // 先秦歌谣（周/春秋战国/楚/秦/晋国早年）。
-  for (final k in const ['周初童谣', '周末时童谣', '楚昭王时童谣', '鲁国童谣',
-      '晋献公时童谣', '晋惠公时童谣', '秦始皇歌']) {
+  for (final k in const [
+    '周初童谣',
+    '周末时童谣',
+    '楚昭王时童谣',
+    '鲁国童谣',
+    '晋献公时童谣',
+    '晋惠公时童谣',
+    '秦始皇歌',
+  ]) {
     if (title.startsWith(k)) return '古逸歌谣';
   }
   // 敦煌曲子/佛教联章（十二时、五更转、百岁篇、云谣集杂曲子）。
@@ -524,12 +612,32 @@ String? _anonFallbackCollection(String title, List objs, String path) {
   }
   // 敦煌歌辞的词牌作品（本库佚名词牌作品皆敦煌曲子词）。
   final head = title.split(RegExp(r'[·（]')).first;
-  const dunhuangCiPai = ['倾杯乐', '凤归云', '内家娇', '拜新月', '抛球乐',
-    '洞仙歌', '柳青娘', '喜秋天', '望江南', '破阵子', '定风波', '菩萨蛮',
-    '浣溪沙', '生查子', '渔歌子', '竹枝子', '鹊踏枝', '天仙子'];
+  const dunhuangCiPai = [
+    '倾杯乐',
+    '凤归云',
+    '内家娇',
+    '拜新月',
+    '抛球乐',
+    '洞仙歌',
+    '柳青娘',
+    '喜秋天',
+    '望江南',
+    '破阵子',
+    '定风波',
+    '菩萨蛮',
+    '浣溪沙',
+    '生查子',
+    '渔歌子',
+    '竹枝子',
+    '鹊踏枝',
+    '天仙子',
+  ];
   if (dunhuangCiPai.contains(head)) return '全唐诗';
-  final dunhuang = notesText.contains('敦煌') || notesText.contains('云谣') ||
-      notesText.contains('吐鲁番') || notesText.contains('伯希和') ||
+  final dunhuang =
+      notesText.contains('敦煌') ||
+      notesText.contains('云谣') ||
+      notesText.contains('吐鲁番') ||
+      notesText.contains('伯希和') ||
       notesText.contains('斯四六〇');
   if (dunhuang) return '全唐诗';
   // 其余（南朝乐府、北朝民歌、历代童谣、汉魏乐府）→ 汉魏六朝诗。
@@ -537,8 +645,13 @@ String? _anonFallbackCollection(String title, List objs, String path) {
 }
 
 /// 朝代 → 集合（词按词牌入宋词/五代诗词，散曲入元曲）。
-String _routeCollection(String dynasty, String title, String author,
-    Set<String> ciPai, Set<String> quPai) {
+String _routeCollection(
+  String dynasty,
+  String title,
+  String author,
+  Set<String> ciPai,
+  Set<String> quPai,
+) {
   final explicit = kQuExplicit[title] ?? kQuExplicit['$title-$author'];
   if (explicit != null) return '元曲';
   switch (dynasty) {
@@ -552,7 +665,8 @@ String _routeCollection(String dynasty, String title, String author,
       return '五代诗词';
     case '宋':
       final head = title.split(RegExp(r'[·]')).first;
-      final isCi = title.contains('·') &&
+      final isCi =
+          title.contains('·') &&
           (ciPai.contains(head) || kCiExtra.contains(head));
       return isCi ? '宋词' : '宋诗';
     case '辽':
@@ -615,8 +729,10 @@ void _cmdTosimp(String root, bool dryRun) {
       }
     }
   }
-  stdout.writeln('tosimp 完成: 扫描 $total 个文件，繁→简改写内容 $changed 个、'
-      '改名 $renamed 个${dryRun ? '（dry-run，未落盘）' : ''}');
+  stdout.writeln(
+    'tosimp 完成: 扫描 $total 个文件，繁→简改写内容 $changed 个、'
+    '改名 $renamed 个${dryRun ? '（dry-run，未落盘）' : ''}',
+  );
 }
 
 String _toSimp(String s, Map<int, int> t2s) {
@@ -669,8 +785,10 @@ void _cmdApplyNotes(String root, String from, bool dryRun) {
     }
     wrote++;
   }
-  stdout.writeln('apply-notes 完成: 写入 $wrote 篇，跳过 $skipped 篇'
-      '${dryRun ? '（dry-run，未落盘）' : ''}');
+  stdout.writeln(
+    'apply-notes 完成: 写入 $wrote 篇，跳过 $skipped 篇'
+    '${dryRun ? '（dry-run，未落盘）' : ''}',
+  );
 }
 
 // ---- list-missing ----
@@ -705,6 +823,7 @@ class _DupItem {
   final String rel;
   final String collection;
   final bool hasNotes;
+
   /// 归一化 md5(hex)：[0] 标题+作者+正文；[1] 作者+正文；[2] 正文。
   final List<String?> keys;
 }
@@ -736,27 +855,99 @@ bool _isCjkAlnum(int r) =>
 /// 正文/标题中的内联校勘夹注（如「(颦 一作：蹙)」），归一化前剔除，
 /// 否则同篇仅因夹注有无即漏配。
 final RegExp _inlineNoteRe = RegExp(
-    r'[（(][^）)]{0,40}?(?:一作|一云|一本|或作|别本|又作|阙|闕|疑|待考|缺)[^）)]{0,40}?[)）]');
+  r'[（(][^）)]{0,40}?(?:一作|一云|一本|或作|别本|又作|阙|闕|疑|待考|缺)[^）)]{0,40}?[)）]',
+);
 
 /// 常见异体/通假字（单字）→ 通用正字。仅用于查重归一，不影响语料内容与展示。
 /// 校准依据：dedup_variants.json 3330 个相似组 difflib 对齐的替换对统计（count≥10），
 /// 另据实测漏配案例补充（蜨→蝶、镫→灯）。
 const Map<String, String> kVariantMap = {
-  '閒': '闲', '祗': '只', '秪': '只', '祇': '只', '脩': '修', '綵': '彩',
-  '疎': '疏', '鴈': '雁', '沈': '沉', '乾': '干', '崙': '仑', '劒': '剑',
-  '煖': '暖', '隠': '隐', '開': '开', '猨': '猿', '彷': '仿', '徬': '彷',
-  '畫': '画', '崧': '嵩', '埽': '扫', '於': '于', '惟': '唯', '慙': '惭',
-  '著': '着', '飏': '扬', '櫂': '棹', '斲': '斫', '珮': '佩', '荅': '答',
-  '飜': '翻', '媿': '愧', '已': '己', '盌': '碗', '翦': '剪', '阑': '栏',
-  '樽': '尊', '罇': '尊', '堦': '阶', '皇': '凰', '鍾': '钟', '餘': '余',
-  '鶑': '莺', '徧': '遍', '逕': '径', '彊': '强', '昇': '升', '旁': '傍',
-  '嬾': '懒', '嗁': '啼', '齧': '啮', '槃': '盘', '隣': '邻', '髪': '发',
-  '藁': '稿', '衒': '炫', '帏': '帷', '蜨': '蝶', '镫': '灯', '羣': '群',
-  '囘': '回', '説': '说', '窓': '窗', '逈': '迥',
-  '戰': '战', '願': '愿', '秖': '只', '嚬': '颦', '歛': '敛', '斂': '敛',
-  '鏁': '锁', '蘃': '蕊', '蕋': '蕊', '敧': '欹', '巳': '己', '廻': '回',
-  '遰': '递', '薰': '熏', '谿': '溪', '暎': '映', '羃': '幂', '隄': '堤',
-  '幷': '并', '椀': '碗', '麤': '粗', '猒': '厌',
+  '閒': '闲',
+  '祗': '只',
+  '秪': '只',
+  '祇': '只',
+  '脩': '修',
+  '綵': '彩',
+  '疎': '疏',
+  '鴈': '雁',
+  '沈': '沉',
+  '乾': '干',
+  '崙': '仑',
+  '劒': '剑',
+  '煖': '暖',
+  '隠': '隐',
+  '開': '开',
+  '猨': '猿',
+  '彷': '仿',
+  '徬': '彷',
+  '畫': '画',
+  '崧': '嵩',
+  '埽': '扫',
+  '於': '于',
+  '惟': '唯',
+  '慙': '惭',
+  '著': '着',
+  '飏': '扬',
+  '櫂': '棹',
+  '斲': '斫',
+  '珮': '佩',
+  '荅': '答',
+  '飜': '翻',
+  '媿': '愧',
+  '已': '己',
+  '盌': '碗',
+  '翦': '剪',
+  '阑': '栏',
+  '樽': '尊',
+  '罇': '尊',
+  '堦': '阶',
+  '皇': '凰',
+  '鍾': '钟',
+  '餘': '余',
+  '鶑': '莺',
+  '徧': '遍',
+  '逕': '径',
+  '彊': '强',
+  '昇': '升',
+  '旁': '傍',
+  '嬾': '懒',
+  '嗁': '啼',
+  '齧': '啮',
+  '槃': '盘',
+  '隣': '邻',
+  '髪': '发',
+  '藁': '稿',
+  '衒': '炫',
+  '帏': '帷',
+  '蜨': '蝶',
+  '镫': '灯',
+  '羣': '群',
+  '囘': '回',
+  '説': '说',
+  '窓': '窗',
+  '逈': '迥',
+  '戰': '战',
+  '願': '愿',
+  '秖': '只',
+  '嚬': '颦',
+  '歛': '敛',
+  '斂': '敛',
+  '鏁': '锁',
+  '蘃': '蕊',
+  '蕋': '蕊',
+  '敧': '欹',
+  '巳': '己',
+  '廻': '回',
+  '遰': '递',
+  '薰': '熏',
+  '谿': '溪',
+  '暎': '映',
+  '羃': '幂',
+  '隄': '堤',
+  '幷': '并',
+  '椀': '碗',
+  '麤': '粗',
+  '猒': '厌',
 };
 
 /// 双字异体短语（联绵词等）→ 通用写法。
@@ -778,7 +969,7 @@ const List<MapEntry<String, String>> kVariantPhrases = [
 ];
 
 final Map<int, int> _variantRunes = {
-  for (final e in kVariantMap.entries) e.key.runes.first: e.value.runes.first
+  for (final e in kVariantMap.entries) e.key.runes.first: e.value.runes.first,
 };
 
 /// 清洗归一化：繁→简 + 异体字折叠 + 去内联夹注/标点/空白后，
@@ -819,7 +1010,8 @@ class _ParsedPoem {
 _ParsedPoem? _parsePoem(Object? o, String fallbackTitle) {
   if (o is! Map) return null;
   String? str(dynamic v) => v is String && v.trim().isNotEmpty ? v : null;
-  final title = str(o['title']) ??
+  final title =
+      str(o['title']) ??
       str(o['rhythmic']) ??
       str(o['chapter']) ??
       str(o['section']) ??
@@ -839,7 +1031,8 @@ _ParsedPoem? _parsePoem(Object? o, String fallbackTitle) {
   final rawNotes = o['notes'];
   if (rawNotes is String && rawNotes.trim().isNotEmpty) {
     notes.addAll(
-        rawNotes.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty));
+      rawNotes.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty),
+    );
   } else if (rawNotes is List) {
     for (final n in rawNotes) {
       if (n is String && n.trim().isNotEmpty) notes.add(n.trim());
@@ -859,8 +1052,13 @@ _DupItem _pickWinner(List<_DupItem> g, S2T s2t) {
   return g.first;
 }
 
-void _cmdDedup(String root, String outPath, String collFilter, bool delete,
-    bool dryRun) {
+void _cmdDedup(
+  String root,
+  String outPath,
+  String collFilter,
+  bool delete,
+  bool dryRun,
+) {
   final s2t = S2T.fromMapText(File('assets/s2t_map.txt').readAsStringSync());
   final colls = collFilter.isEmpty
       ? null
@@ -869,7 +1067,9 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
 
   // 1. 全量扫描，建立归一化键。
   final files = <File>[];
-  for (final e in Directory(root).listSync(recursive: true, followLinks: false)) {
+  for (final e in Directory(
+    root,
+  ).listSync(recursive: true, followLinks: false)) {
     if (e is! File) continue;
     final name = e.uri.pathSegments.last;
     if (name.startsWith('.') || name.startsWith('author')) continue;
@@ -877,7 +1077,9 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
     files.add(e);
   }
   files.sort((a, b) => a.path.compareTo(b.path));
-  stderr.writeln('dedup: 发现 ${files.length} 个 JSON 文件（${sw.elapsed.inSeconds}s）');
+  stderr.writeln(
+    'dedup: 发现 ${files.length} 个 JSON 文件（${sw.elapsed.inSeconds}s）',
+  );
 
   final items = <_DupItem>[];
   var parseFailed = 0, arraySkipped = 0, emptyEntries = 0;
@@ -901,7 +1103,9 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
       continue;
     }
     final parsed = _parsePoem(
-        decoded, f.uri.pathSegments.last.replaceAll(_jsonExtRe, ''));
+      decoded,
+      f.uri.pathSegments.last.replaceAll(_jsonExtRe, ''),
+    );
     if (parsed == null) {
       emptyEntries++;
       continue;
@@ -914,12 +1118,13 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
       nb.length >= 2 ? _m5('$na\x1f$nb') : null,
       nb.length >= kDedupMinBody ? _m5(nb) : null,
     ];
-    items.add(_DupItem(
-        f.path, rel, collection, parsed.notes.isNotEmpty, keys));
+    items.add(_DupItem(f.path, rel, collection, parsed.notes.isNotEmpty, keys));
   }
   final total = items.length;
-  stderr.writeln('dedup: 解析完成 $total 条（数组跳过 $arraySkipped、'
-      '解析失败 $parseFailed、空条目 $emptyEntries）（${sw.elapsed.inSeconds}s）');
+  stderr.writeln(
+    'dedup: 解析完成 $total 条（数组跳过 $arraySkipped、'
+    '解析失败 $parseFailed、空条目 $emptyEntries）（${sw.elapsed.inSeconds}s）',
+  );
 
   // 2. 三级去重（T1 最严，T3 最松）；上层已判死的条目不再进入下层分组。
   final groups = <_DupGroup>[];
@@ -933,10 +1138,13 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
       gmap.putIfAbsent(k, () => <int>[]).add(i);
     }
     final dupKeys = gmap.keys.where((k) => gmap[k]!.length >= 2).toList()
-      ..sort((a, b) =>
-          items[gmap[a]!.first].rel.compareTo(items[gmap[b]!.first].rel));
+      ..sort(
+        (a, b) =>
+            items[gmap[a]!.first].rel.compareTo(items[gmap[b]!.first].rel),
+      );
     for (final k in dupKeys) {
-      final idx = gmap[k]!..sort((a, b) => items[a].rel.compareTo(items[b].rel));
+      final idx = gmap[k]!
+        ..sort((a, b) => items[a].rel.compareTo(items[b].rel));
       final winner = _pickWinner(idx.map((i) => items[i]).toList(), s2t);
       final wi = idx.firstWhere((i) => identical(items[i], winner));
       final members = idx.map((i) => items[i]).toList();
@@ -956,9 +1164,11 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
   for (final i in doomed) {
     byColl[items[i].collection] = (byColl[items[i].collection] ?? 0) + 1;
   }
-  stderr.writeln('dedup: 重复组——完全 ${tierCount[0]}（删 ${tierDoom[0]}）、'
-      '同文不同题 ${tierCount[1]}（删 ${tierDoom[1]}）、'
-      '异名同文 ${tierCount[2]}（删 ${tierDoom[2]}）');
+  stderr.writeln(
+    'dedup: 重复组——完全 ${tierCount[0]}（删 ${tierDoom[0]}）、'
+    '同文不同题 ${tierCount[1]}（删 ${tierDoom[1]}）、'
+    '异名同文 ${tierCount[2]}（删 ${tierDoom[2]}）',
+  );
 
   // 3. 重读涉及查重的文件，供报告展示与被删文件恢复。
   final details = <String, MapEntry<_ParsedPoem, String>>{};
@@ -967,10 +1177,14 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
       if (details.containsKey(m.rel)) continue;
       try {
         final text = File(m.path).readAsStringSync(encoding: utf8);
-        final parsed = _parsePoem(json.decode(text),
-            m.rel.split('/').last.replaceAll(_jsonExtRe, ''));
+        final parsed = _parsePoem(
+          json.decode(text),
+          m.rel.split('/').last.replaceAll(_jsonExtRe, ''),
+        );
         details[m.rel] = MapEntry(
-            parsed ?? _ParsedPoem('', '', const [], const []), text);
+          parsed ?? _ParsedPoem('', '', const [], const []),
+          text,
+        );
       } catch (_) {
         details[m.rel] = MapEntry(_ParsedPoem('', '', const [], const []), '');
       }
@@ -980,10 +1194,14 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
   // 4. 写报告（含被删文件完整 JSON，便于恢复）。
   final sb = StringBuffer();
   sb.writeln('# 语料查重报告');
-  sb.writeln('根目录: $root   扫描条目: $total'
-      '（数组跳过 $arraySkipped、解析失败 $parseFailed、空条目 $emptyEntries）');
-  sb.writeln('匹配规则: 繁→简 + 异体字折叠 + 去内联夹注/标点/空白后比较；'
-      'T1 标题+作者+正文全同；T2 作者+正文同；T3 正文同（清洗后字数≥$kDedupMinBody）');
+  sb.writeln(
+    '根目录: $root   扫描条目: $total'
+    '（数组跳过 $arraySkipped、解析失败 $parseFailed、空条目 $emptyEntries）',
+  );
+  sb.writeln(
+    '匹配规则: 繁→简 + 异体字折叠 + 去内联夹注/标点/空白后比较；'
+    'T1 标题+作者+正文全同；T2 作者+正文同；T3 正文同（清洗后字数≥$kDedupMinBody）',
+  );
   sb.writeln('保留策略: 有注释 > 简体名文件 > 相对路径字典序');
   sb.writeln();
   sb.writeln('## 汇总');
@@ -1001,13 +1219,17 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
     final wd = details[g.winner.rel];
     sb.writeln();
     sb.writeln('[T${g.tier + 1}] #$gi ${_tierNames[g.tier]}');
-    sb.writeln('  保留  ${g.winner.rel}  ${g.winner.hasNotes ? '有注释' : '无注释'}'
-        '  《${wd?.key.title ?? ''}》${wd == null || wd.key.author.isEmpty ? '佚名' : wd.key.author}');
+    sb.writeln(
+      '  保留  ${g.winner.rel}  ${g.winner.hasNotes ? '有注释' : '无注释'}'
+      '  《${wd?.key.title ?? ''}》${wd == null || wd.key.author.isEmpty ? '佚名' : wd.key.author}',
+    );
     for (final m in g.members) {
       if (identical(m, g.winner)) continue;
       final d = details[m.rel];
-      sb.writeln('  删除  ${m.rel}  ${m.hasNotes ? '有注释' : '无注释'}'
-          '  《${d?.key.title ?? ''}》${d == null || d.key.author.isEmpty ? '佚名' : d.key.author}');
+      sb.writeln(
+        '  删除  ${m.rel}  ${m.hasNotes ? '有注释' : '无注释'}'
+        '  《${d?.key.title ?? ''}》${d == null || d.key.author.isEmpty ? '佚名' : d.key.author}',
+      );
       final raw = d == null || d.value.isEmpty
           ? '(读取失败，无原文)'
           : '        ${d.value.replaceAll('\n', '\n        ')}';
@@ -1029,13 +1251,19 @@ void _cmdDedup(String root, String outPath, String collFilter, bool delete,
         failed++;
       }
     }
-    stderr.writeln('dedup: 已删除 $deleted 个文件（失败 $failed）（${sw.elapsed.inSeconds}s）');
+    stderr.writeln(
+      'dedup: 已删除 $deleted 个文件（失败 $failed）（${sw.elapsed.inSeconds}s）',
+    );
   } else {
-    stderr.writeln('dedup: 未加 --delete 或 --dry-run，未删除任何文件'
-        '（将删 ${doomed.length} 个）');
+    stderr.writeln(
+      'dedup: 未加 --delete 或 --dry-run，未删除任何文件'
+      '（将删 ${doomed.length} 个）',
+    );
   }
-  stdout.writeln('dedup 完成: 扫描 $total，重复组 ${groups.length}，'
-      '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}');
+  stdout.writeln(
+    'dedup 完成: 扫描 $total，重复组 ${groups.length}，'
+    '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}',
+  );
 }
 
 // ---- dedup-title（同题清单 → 同题对比） ----
@@ -1047,26 +1275,38 @@ const double kTitleFuzzyMinRatio = 0.92;
 
 /// 同题组成员（归一化标题+作者相同的条目）。
 class _TItem {
-  _TItem(this.path, this.rel, this.collection, this.title, this.author,
-      this.body, this.hasNotes, this.keys);
+  _TItem(
+    this.path,
+    this.rel,
+    this.collection,
+    this.title,
+    this.author,
+    this.body,
+    this.hasNotes,
+    this.keys,
+  );
   final String path;
   final String rel;
   final String collection;
   final String title;
   final String author;
+
   /// 归一化正文（异体折叠 + 去夹注/标点/空白后）。
   final String body;
   final bool hasNotes;
+
   /// [0] md5(body)（同题同文）；[1] md5(title\x1fauthor\x1fbody)（全同）。
   final List<String> keys;
 }
 
 class _TCluster {
   _TCluster(this.tier, this.members, this.winner, this.ratio);
+
   /// 1=同题同文（异体/夹注/标点差异）；2=同题异文（版本一字差）。
   final int tier;
   final List<_TItem> members;
   final _TItem winner;
+
   /// 异文簇的最小两两相似度（同文簇为 1.0）。
   final double ratio;
 }
@@ -1089,7 +1329,10 @@ double _runeSimilarity(String a, String b) {
     final ca = a.codeUnitAt(i - 1);
     for (var j = 1; j <= lb; j++) {
       final cost = ca == b.codeUnitAt(j - 1) ? 0 : 1;
-      curr[j] = math.min(prev[j] + 1, math.min(curr[j - 1] + 1, prev[j - 1] + cost));
+      curr[j] = math.min(
+        prev[j] + 1,
+        math.min(curr[j - 1] + 1, prev[j - 1] + cost),
+      );
     }
     final t = prev;
     prev = curr;
@@ -1125,23 +1368,27 @@ _TItem _pickMainstream(List<_TItem> members) {
     return s;
   }
 
-  final sorted = [...members]..sort((a, b) {
-    if (a.hasNotes != b.hasNotes) return a.hasNotes ? -1 : 1;
-    // 正文更接近规范简体文本者更主流（繁体/异体残留少）。
-    final at = s2tForWinner.hasTraditional(a.body), bt = s2tForWinner.hasTraditional(b.body);
-    if (at != bt) return at ? 1 : -1;
-    final ca = centroid(a), cb = centroid(b);
-    if ((ca - cb).abs() > 1e-6) return ca > cb ? -1 : 1;
-    final ant = s2tForWinner.hasTraditional(a.rel), bnt = s2tForWinner.hasTraditional(b.rel);
-    if (ant != bnt) return ant ? 1 : -1;
-    return a.rel.compareTo(b.rel);
-  });
+  final sorted = [...members]
+    ..sort((a, b) {
+      if (a.hasNotes != b.hasNotes) return a.hasNotes ? -1 : 1;
+      // 正文更接近规范简体文本者更主流（繁体/异体残留少）。
+      final at = s2tForWinner.hasTraditional(a.body),
+          bt = s2tForWinner.hasTraditional(b.body);
+      if (at != bt) return at ? 1 : -1;
+      final ca = centroid(a), cb = centroid(b);
+      if ((ca - cb).abs() > 1e-6) return ca > cb ? -1 : 1;
+      final ant = s2tForWinner.hasTraditional(a.rel),
+          bnt = s2tForWinner.hasTraditional(b.rel);
+      if (ant != bnt) return ant ? 1 : -1;
+      return a.rel.compareTo(b.rel);
+    });
   return sorted.first;
 }
 
 /// 保留策略共用的繁简判断（映射表只加载一次）。
-final S2T s2tForWinner =
-    S2T.fromMapText(File('assets/s2t_map.txt').readAsStringSync());
+final S2T s2tForWinner = S2T.fromMapText(
+  File('assets/s2t_map.txt').readAsStringSync(),
+);
 
 void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
   final s2t = S2T.fromMapText(File('assets/s2t_map.txt').readAsStringSync());
@@ -1149,7 +1396,9 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
 
   // 1. 全量扫描（跳过数组/隐藏/author 元数据文件）。
   final files = <File>[];
-  for (final e in Directory(root).listSync(recursive: true, followLinks: false)) {
+  for (final e in Directory(
+    root,
+  ).listSync(recursive: true, followLinks: false)) {
     if (e is! File) continue;
     final name = e.uri.pathSegments.last;
     if (name.startsWith('.') || name.startsWith('author')) continue;
@@ -1157,7 +1406,9 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
     files.add(e);
   }
   files.sort((a, b) => a.path.compareTo(b.path));
-  stderr.writeln('dedup-title: 发现 ${files.length} 个 JSON 文件（${sw.elapsed.inSeconds}s）');
+  stderr.writeln(
+    'dedup-title: 发现 ${files.length} 个 JSON 文件（${sw.elapsed.inSeconds}s）',
+  );
 
   // 2. stage1——同题分组（归一化标题+作者），先列出。
   final byTitle = <String, List<_TItem>>{};
@@ -1174,7 +1425,10 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
       arraySkipped++;
       continue;
     }
-    final parsed = _parsePoem(decoded, f.uri.pathSegments.last.replaceAll(_jsonExtRe, ''));
+    final parsed = _parsePoem(
+      decoded,
+      f.uri.pathSegments.last.replaceAll(_jsonExtRe, ''),
+    );
     if (parsed == null) {
       emptyEntries++;
       continue;
@@ -1184,17 +1438,15 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
     if (nt.isEmpty) continue;
     final body = _cleanNorm(s2t, parsed.paragraphs.join('\n'));
     final item = _TItem(
-        f.path,
-        _rel(root, f.path),
-        _rel(root, f.path).split('/').first,
-        parsed.title,
-        parsed.author,
-        body,
-        parsed.notes.isNotEmpty,
-        <String>[
-          _m5(body),
-          _m5('$nt\x1f$na\x1f$body'),
-        ]);
+      f.path,
+      _rel(root, f.path),
+      _rel(root, f.path).split('/').first,
+      parsed.title,
+      parsed.author,
+      body,
+      parsed.notes.isNotEmpty,
+      <String>[_m5(body), _m5('$nt\x1f$na\x1f$body')],
+    );
     // 分组键只认归一化标题+作者（文件名不带入，否则清明日对酒.json 与
     // 清明日对酒-高翥.json 这类同题件会被拆开）。
     final display = na.isEmpty ? '《$nt》佚名' : '《$nt》$na';
@@ -1203,8 +1455,10 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
   final multiGroups = byTitle.entries.where((e) => e.value.length >= 2).toList()
     ..sort((a, b) => a.key.compareTo(b.key));
   final sameTitleTotal = multiGroups.fold<int>(0, (s, e) => s + e.value.length);
-  stderr.writeln('dedup-title: 同题（标题+作者归一化相同）且 ≥2 条的组: '
-      '${multiGroups.length} 组、合计 $sameTitleTotal 条（${sw.elapsed.inSeconds}s）');
+  stderr.writeln(
+    'dedup-title: 同题（标题+作者归一化相同）且 ≥2 条的组: '
+    '${multiGroups.length} 组、合计 $sameTitleTotal 条（${sw.elapsed.inSeconds}s）',
+  );
 
   // 3. stage2——组内对比：精确同文成簇，剩余正文两两模糊聚类。
   final clusters = <_TCluster>[];
@@ -1284,18 +1538,24 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
   for (final m in doomed) {
     byColl[m.collection] = (byColl[m.collection] ?? 0) + 1;
   }
-  stderr.writeln('dedup-title: 重复组——同题同文 ${clusters.where((c) => c.tier == 1).length}、'
-      '同题异文 ${clusters.where((c) => c.tier == 2).length}，预计删除 ${doomed.length} 个');
+  stderr.writeln(
+    'dedup-title: 重复组——同题同文 ${clusters.where((c) => c.tier == 1).length}、'
+    '同题异文 ${clusters.where((c) => c.tier == 2).length}，预计删除 ${doomed.length} 个',
+  );
 
   // 4. 写报告：先同题清单，再分组明细（被删文件附完整 JSON）。
   final sb = StringBuffer();
   sb.writeln('# 同题查重报告（dedup-title）');
-  sb.writeln('根目录: $root   同题组: ${multiGroups.length}（合计 $sameTitleTotal 条），'
-      '解析失败 $parseFailed、数组跳过 $arraySkipped、空条目 $emptyEntries');
-  sb.writeln('规则: 先按归一化（繁→简+异体折叠）标题+作者列出同题组，再组内比正文：'
-      '同文（异体/夹注/标点差异）或高度相似（Levenshtein 相似度≥'
-      '${(kTitleFuzzyMinRatio * 100).toStringAsFixed(0)}%、正文≥$kTitleFuzzyMinLen 字）'
-      '视为同篇异版；同名不同文（如李白两首《怨情》）不合并。');
+  sb.writeln(
+    '根目录: $root   同题组: ${multiGroups.length}（合计 $sameTitleTotal 条），'
+    '解析失败 $parseFailed、数组跳过 $arraySkipped、空条目 $emptyEntries',
+  );
+  sb.writeln(
+    '规则: 先按归一化（繁→简+异体折叠）标题+作者列出同题组，再组内比正文：'
+    '同文（异体/夹注/标点差异）或高度相似（Levenshtein 相似度≥'
+    '${(kTitleFuzzyMinRatio * 100).toStringAsFixed(0)}%、正文≥$kTitleFuzzyMinLen 字）'
+    '视为同篇异版；同名不同文（如李白两首《怨情》）不合并。',
+  );
   sb.writeln('保留策略: 有注释 > 最主流文本（与其它副本相似度和最高）> 简体名 > 路径字典序');
   sb.writeln();
   sb.writeln('## 同题清单（stage1：同题≥2条的组，进入 stage2 正文对比）');
@@ -1320,8 +1580,10 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
   sb.writeln('## 汇总');
   sb.writeln('同题同文(T1\') : ${clusters.where((c) => c.tier == 1).length} 组');
   sb.writeln('同题异文(T2\') : ${clusters.where((c) => c.tier == 2).length} 组');
-  sb.writeln('合计: 删除 ${doomed.length} 个，同题组内保留 '
-      '${sameTitleTotal - doomed.length} 个');
+  sb.writeln(
+    '合计: 删除 ${doomed.length} 个，同题组内保留 '
+    '${sameTitleTotal - doomed.length} 个',
+  );
   final collSorted = byColl.keys.toList()..sort();
   sb.writeln('删除分布: ${collSorted.map((c) => '$c×${byColl[c]}').join('，')}');
   sb.writeln();
@@ -1330,10 +1592,14 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
   for (final c in clusters) {
     gi++;
     sb.writeln();
-    sb.writeln('[T${c.tier}\'] #$gi ${c.tier == 1 ? '同题同文' : '同题异文（相似度 ${(c.ratio * 100).toStringAsFixed(1)}%）'}'
-        ' 《${c.winner.title}》${c.winner.author.isEmpty ? '佚名' : c.winner.author}');
-    sb.writeln('  保留  ${c.winner.rel}  ${c.winner.hasNotes ? '有注释' : '无注释'}'
-        '（主流版本）');
+    sb.writeln(
+      '[T${c.tier}\'] #$gi ${c.tier == 1 ? '同题同文' : '同题异文（相似度 ${(c.ratio * 100).toStringAsFixed(1)}%）'}'
+      ' 《${c.winner.title}》${c.winner.author.isEmpty ? '佚名' : c.winner.author}',
+    );
+    sb.writeln(
+      '  保留  ${c.winner.rel}  ${c.winner.hasNotes ? '有注释' : '无注释'}'
+      '（主流版本）',
+    );
     for (final m in c.members) {
       if (identical(m, c.winner)) continue;
       sb.writeln('  删除  ${m.rel}  ${m.hasNotes ? '有注释' : '无注释'}');
@@ -1358,14 +1624,20 @@ void _cmdDedupTitle(String root, String outPath, bool delete, bool dryRun) {
         failed++;
       }
     }
-    stderr.writeln('dedup-title: 已删除 $deleted 个文件（失败 $failed）'
-        '（${sw.elapsed.inSeconds}s）');
+    stderr.writeln(
+      'dedup-title: 已删除 $deleted 个文件（失败 $failed）'
+      '（${sw.elapsed.inSeconds}s）',
+    );
   } else {
-    stderr.writeln('dedup-title: 未加 --delete 或 --dry-run，未删除任何文件'
-        '（将删 ${doomed.length} 个）');
+    stderr.writeln(
+      'dedup-title: 未加 --delete 或 --dry-run，未删除任何文件'
+      '（将删 ${doomed.length} 个）',
+    );
   }
-  stdout.writeln('dedup-title 完成: 同题组 ${multiGroups.length}，重复簇 ${clusters.length}，'
-      '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}');
+  stdout.writeln(
+    'dedup-title 完成: 同题组 ${multiGroups.length}，重复簇 ${clusters.length}，'
+    '预计删除 ${doomed.length} 个${delete && !dryRun ? '（已删除）' : ''}',
+  );
 }
 
 // ---- subtitle（同名副标题补写 + 蒙学格式修复） ----
@@ -1388,8 +1660,9 @@ const List<(String, String, String)> kSubtitleOverrides = [
 final RegExp _mxAuthorPrefixRe = RegExp(r'^（[^（）]{1,3}）');
 
 /// 自动副题截断点：首个标点/引号处截断。
-final RegExp _subCutRe =
-    RegExp(r"""[，。、；：！？,.:;!?…—·・•~～《》〈〉「」『』（）()"‘’“”\s]""");
+final RegExp _subCutRe = RegExp(
+  r"""[，。、；：！？,.:;!?…—·・•~～《》〈〉「」『』（）()"‘’“”\s]""",
+);
 
 /// 条目容器：data 为解码后的 JSON Map（就地改写），parsed 随改写刷新。
 class _SubEntry {
@@ -1402,28 +1675,53 @@ class _SubEntry {
   _ParsedPoem? parsed;
 
   /// 文件名回退题名（与打包器一致）。
-  String get fallbackTitle =>
-      rel.split('/').last.replaceAll(_jsonExtRe, '');
+  String get fallbackTitle => rel.split('/').last.replaceAll(_jsonExtRe, '');
 
-  void reparse() =>
-      parsed = _parsePoem(data, fallbackTitle);
+  void reparse() => parsed = _parsePoem(data, fallbackTitle);
 }
 
-/// 从首个非空段落提取自动副题：首个标点前截断、≤7 字。
-String _autoSubtitle(List<String> paras) {
+/// 从首个非空段落提取自动副题。默认取首个标点前、至多 7 字；
+/// 撞名时可取整段并扩展到 14/20 字，保留更多正文特征。
+String _autoSubtitle(
+  List<String> paras, {
+  int maxLength = 7,
+  bool wholeParagraph = false,
+}) {
   for (final raw in paras) {
     var s = raw.trim();
     if (s.isEmpty) continue;
     s = s.replaceAll(RegExp(r"""^[\s「」『』《》〈〉"‘’“”]+"""), '');
-    final m = _subCutRe.firstMatch(s);
-    if (m != null) s = s.substring(0, m.start);
+    if (wholeParagraph) {
+      s = s.replaceAll(_subCutRe, '');
+    } else {
+      final m = _subCutRe.firstMatch(s);
+      if (m != null) s = s.substring(0, m.start);
+    }
     s = s.trim();
     if (s.isEmpty) continue;
     final runes = s.runes.toList();
-    if (runes.length > 7) s = String.fromCharCodes(runes.take(7));
+    if (runes.length > maxLength) {
+      s = String.fromCharCodes(runes.take(maxLength));
+    }
     return s;
   }
   return '';
+}
+
+/// 是否已是本工具生成的首句/扩展首句/撞名编号后缀。
+/// 同时用于幂等判断和排除词牌表证据，防止自动题名在下一轮形成新分组。
+bool _hasAutoSubtitle(String title, List<String> paras) {
+  final sub = _autoSubtitle(paras);
+  if (sub.isEmpty) return false;
+  final candidates = <String>[
+    sub,
+    _autoSubtitle(paras, maxLength: 14, wholeParagraph: true),
+    _autoSubtitle(paras, maxLength: 20, wholeParagraph: true),
+  ];
+  if (candidates.any((s) => s.isNotEmpty && title.endsWith('·$s'))) {
+    return true;
+  }
+  return RegExp('·${RegExp.escape(sub)}（[一二三四五六七八九十]+）\$').hasMatch(title);
 }
 
 void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
@@ -1447,19 +1745,26 @@ void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
     }
     final rel = _rel(root, f.path);
     final e = _SubEntry(
-        f.path, rel, rel.contains('/') ? rel.split('/').first : '_root',
-        decoded);
+      f.path,
+      rel,
+      rel.contains('/') ? rel.split('/').first : '_root',
+      decoded,
+    );
     e.reparse();
     entries.add(e);
   }
-  stderr.writeln('subtitle: 载入 ${entries.length} 个条目'
-      '（数组跳过 $arraySkipped、解析失败 $parseFailed，${sw.elapsed.inMilliseconds}ms）');
+  stderr.writeln(
+    'subtitle: 载入 ${entries.length} 个条目'
+    '（数组跳过 $arraySkipped、解析失败 $parseFailed，${sw.elapsed.inMilliseconds}ms）',
+  );
 
   final sb = StringBuffer();
   sb.writeln('# 同名副标题补写报告（subtitle）');
-  sb.writeln('根目录: $root   条目: ${entries.length}'
-      '（数组跳过 $arraySkipped、解析失败 $parseFailed）'
-      '${noAuto ? '（--no-auto：仅精选表与蒙学修复）' : ''}');
+  sb.writeln(
+    '根目录: $root   条目: ${entries.length}'
+    '（数组跳过 $arraySkipped、解析失败 $parseFailed）'
+    '${noAuto ? '（--no-auto：仅精选表与蒙学修复）' : ''}',
+  );
   sb.writeln();
 
   var writes = 0;
@@ -1495,7 +1800,8 @@ void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
     }
     // pass-B：无 title 且有 chapter+subchapter → title = 'chapter subchapter'。
     final hasTitle =
-        e.data['title'] is String && (e.data['title'] as String).trim().isNotEmpty;
+        e.data['title'] is String &&
+        (e.data['title'] as String).trim().isNotEmpty;
     final chapter = e.data['chapter'];
     final sub = e.data['subchapter'];
     if (!hasTitle &&
@@ -1533,8 +1839,10 @@ void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
     }
     if (hits.length > 1) {
       curatedConflict++;
-      sb.writeln('  [冲突] 作者≈$nAuthor 且首句≈$nFirst 命中 ${hits.length} 个'
-          '（${hits.map((h) => h.rel).join('、')}），不自动改');
+      sb.writeln(
+        '  [冲突] 作者≈$nAuthor 且首句≈$nFirst 命中 ${hits.length} 个'
+        '（${hits.map((h) => h.rel).join('、')}），不自动改',
+      );
       continue;
     }
     final e = hits.single;
@@ -1548,40 +1856,112 @@ void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
   sb.writeln('  精选改写 $curatedApplied；冲突 $curatedConflict；未找到 $curatedMissing');
   sb.writeln();
 
-  // 4. 自动规则：同集合 + 归一化标题 + 归一化作者 ≥2 → 标题追加「·首句副题」。
+  // 4. 自动规则：同作者 + 同基题（跨集合）有多首正文时，给裸词牌名及
+  // 组内完全同题的作品追加「·首句副题」。基题取首个 ·/括号之前，
+  // 因而「念奴娇」会与「念奴娇·梅」「念奴娇（赠妓…）」同组；已有专名
+  // 副题且题名唯一的作品保持原样。
   var autoGroups = 0, autoApplied = 0, autoSubEmpty = 0;
   if (!noAuto) {
-    sb.writeln('## 自动副题（同集合同名同作者 ≥2 条）');
+    sb.writeln('## 自动副题（同作者同基题，跨集合）');
+    // 词牌表只从明确词集合及近现代作品提取，避免把元曲剧本的
+    // 「前腔」「一枝花」等场次/角色标题误当词牌批量改名。
+    final ciHeads = <String>{};
+    for (final e in entries) {
+      if (!const {'宋词', '五代诗词', '近现代诗'}.contains(e.collection)) {
+        continue;
+      }
+      final p = e.parsed;
+      if (p == null || !p.title.contains(RegExp(r'[·・]'))) continue;
+      if (_hasAutoSubtitle(p.title, p.paragraphs)) continue;
+      final head = p.title.split(RegExp(r'[·・]')).first;
+      final nh = _cleanNorm(s2t, head);
+      if (nh.isNotEmpty) ciHeads.add(nh);
+    }
     final groups = <String, List<_SubEntry>>{};
     for (final e in entries) {
       final p = e.parsed;
       if (p == null || p.paragraphs.isEmpty) continue;
-      final nt = _cleanNorm(s2t, p.title);
-      if (nt.isEmpty) continue;
       final na = _cleanNorm(s2t, p.author);
-      groups
-          .putIfAbsent('${e.collection}\x1f$nt\x1f$na', () => <_SubEntry>[])
-          .add(e);
+      if (na.isEmpty) continue;
+      final cut = RegExp(r'[·・（(]').firstMatch(p.title);
+      final head = (cut == null ? p.title : p.title.substring(0, cut.start))
+          .trim();
+      final nh = _cleanNorm(s2t, head);
+      final nt = _cleanNorm(s2t, p.title);
+      if (nh.isEmpty || nt.isEmpty) continue;
+      // 词牌按基题分组；其余体裁仅在完整题名完全相同时分组。
+      final key = ciHeads.contains(nh)
+          ? 'ci\x1f$na\x1f$nh'
+          : 'exact\x1f$na\x1f$nt';
+      groups.putIfAbsent(key, () => <_SubEntry>[]).add(e);
     }
     for (final g in groups.entries) {
       if (g.value.length < 2) continue;
+      final bodies = g.value
+          .map((e) => _cleanNorm(s2t, e.parsed!.paragraphs.join('\n')))
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      if (bodies.length < 2) continue; // 同文异版交给 dedup，不拿副题掩盖重复。
       autoGroups++;
-      final labeled = <String>{};
+      final titleCounts = <String, int>{};
+      final usedTitles = <String>{};
+      for (final e in g.value) {
+        final nt = _cleanNorm(s2t, e.parsed!.title);
+        titleCounts[nt] = (titleCounts[nt] ?? 0) + 1;
+        usedTitles.add(nt);
+      }
       for (final e in g.value) {
         final p = e.parsed!;
+        final nt = _cleanNorm(s2t, p.title);
+        final isBare = !RegExp(r'[·・（(]').hasMatch(p.title);
+        if (!isBare && (titleCounts[nt] ?? 0) < 2) continue;
         final sub = _autoSubtitle(p.paragraphs);
         if (sub.isEmpty) {
           autoSubEmpty++;
           sb.writeln('  [无副题] ${e.rel}（首段全为标点）');
           continue;
         }
-        if (p.title.endsWith('·$sub')) continue; // 幂等
-        if (!labeled.add(sub)) {
-          sb.writeln('  [副题撞名] ${g.key.split('\x1f').first} 组内多首副题均为'
-              '「$sub」，保留原标题');
-          continue;
+        if (_hasAutoSubtitle(p.title, p.paragraphs)) continue; // 幂等
+        final candidates = <String>[sub];
+        // 长题已有足够辨识信息，撞名时直接编号，避免再拼 20 字正文。
+        if (p.title.runes.length <= 40) {
+          candidates.addAll([
+            _autoSubtitle(p.paragraphs, maxLength: 14, wholeParagraph: true),
+            _autoSubtitle(p.paragraphs, maxLength: 20, wholeParagraph: true),
+          ]);
         }
-        apply(e, '${p.title}·$sub', '自动');
+        final uniqueCandidates = candidates
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .toList();
+        String? newTitle;
+        String? newNorm;
+        for (final candidate in uniqueCandidates) {
+          final title = '${p.title}·$candidate';
+          final normalized = _cleanNorm(s2t, title);
+          if (usedTitles.contains(normalized)) continue;
+          newTitle = title;
+          newNorm = normalized;
+          break;
+        }
+        // 极短首句（如「何处」）扩展后仍可能撞名；按稳定路径顺序编号，
+        // 保证同组每首都可区分，且重复执行不会产生新题名。
+        if (newTitle == null) {
+          var index = 2;
+          while (true) {
+            final title = '${p.title}·$sub（${_cnIndex(index)}）';
+            final normalized = _cleanNorm(s2t, title);
+            if (!usedTitles.contains(normalized)) {
+              newTitle = title;
+              newNorm = normalized;
+              sb.writeln('  [撞名编号] ${e.rel} → $title');
+              break;
+            }
+            index++;
+          }
+        }
+        apply(e, newTitle, isBare ? '裸题' : '同题');
+        usedTitles.add(newNorm!);
         autoApplied++;
       }
     }
@@ -1600,23 +1980,31 @@ void _cmdSubtitle(String root, String outPath, bool noAuto, bool dryRun) {
         failed++;
       }
     }
-    stderr.writeln('subtitle: 写盘 ${writes - failed} 个（失败 $failed）'
-        '（${sw.elapsed.inSeconds}s）');
+    stderr.writeln(
+      'subtitle: 写盘 ${writes - failed} 个（失败 $failed）'
+      '（${sw.elapsed.inSeconds}s）',
+    );
   } else {
-    stderr.writeln('subtitle: dry-run，未写盘（将改 $writes 个）'
-        '（${sw.elapsed.inSeconds}s）');
+    stderr.writeln(
+      'subtitle: dry-run，未写盘（将改 $writes 个）'
+      '（${sw.elapsed.inSeconds}s）',
+    );
   }
 
   // 6. 报告收尾。
   sb.writeln();
   sb.writeln('## 汇总');
-  sb.writeln('蒙学：作者去前缀 $mxAuthorFixed、补题 $mxTitleFixed；'
-      '精选改写 $curatedApplied（冲突 $curatedConflict、未找到 $curatedMissing）；'
-      '自动改写 $autoApplied（组 $autoGroups）；'
-      '合计将改 ${changedRels.length} 个文件${dryRun ? '（dry-run）' : ''}');
+  sb.writeln(
+    '蒙学：作者去前缀 $mxAuthorFixed、补题 $mxTitleFixed；'
+    '精选改写 $curatedApplied（冲突 $curatedConflict、未找到 $curatedMissing）；'
+    '自动改写 $autoApplied（组 $autoGroups）；'
+    '合计将改 ${changedRels.length} 个文件${dryRun ? '（dry-run）' : ''}',
+  );
   File(outPath).writeAsStringSync(sb.toString(), encoding: utf8);
   stderr.writeln('subtitle: 报告已写入 $outPath');
-  stdout.writeln('subtitle 完成: 蒙学 ${mxAuthorFixed + mxTitleFixed}、'
-      '精选 $curatedApplied、自动 $autoApplied，'
-      '合计 ${changedRels.length} 个${dryRun ? '（dry-run，未落盘）' : '（已落盘）'}');
+  stdout.writeln(
+    'subtitle 完成: 蒙学 ${mxAuthorFixed + mxTitleFixed}、'
+    '精选 $curatedApplied、自动 $autoApplied，'
+    '合计 ${changedRels.length} 个${dryRun ? '（dry-run，未落盘）' : '（已落盘）'}',
+  );
 }

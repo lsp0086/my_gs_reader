@@ -19,6 +19,13 @@ const _queries = <String, String>{
   '雨霖铃': '柳永', '鹊桥仙': '秦观', '满江红': '岳飞', '游园不值': '叶绍翁',
   '天净沙': '马致远', '山坡羊': '张养浩', '墨梅': '王冕', '窦娥冤': '关汉卿',
   '石灰吟': '于谦', '桃花庵歌': '唐寅', '临江仙': '杨慎',
+  // 近现代作者补录与同词牌副题回归探针。
+  '念奴娇·鸟儿问答': '毛泽东', '念奴娇·昆仑': '毛泽东',
+  '念奴娇·井冈山': '毛泽东', '春日偶成': '周恩来', '青松': '陈毅',
+  '题蒋卫平遗像': '李大钊', '江南第一燕': '瞿秋白',
+  '金黄的稻束': '郑敏', '回答': '北岛', '致橡树': '舒婷',
+  '在哈尔盖仰望星空': '西川', '尚义街六号': '于坚', '慈 航': '昌耀',
+  '太行春感': '朱德', '九十初度': '董必武', '油岩题壁': '叶剑英',
 };
 
 void main() async {
@@ -41,10 +48,13 @@ void main() async {
       }
     }
     if (!ok && hits.isNotEmpty) {
-      got = '均属其他作者: ${reader.titleAt(hits.first.index)}-${reader.authorAt(hits.first.index)}';
+      got =
+          '均属其他作者: ${reader.titleAt(hits.first.index)}-${reader.authorAt(hits.first.index)}';
     }
     if (!ok) miss++;
-    print('${ok ? "OK " : "MISS"} $q ($expectAuthor) ${ok ? "-> $got" : got}  [hits=${hits.length}]');
+    print(
+      '${ok ? "OK " : "MISS"} $q ($expectAuthor) ${ok ? "-> $got" : got}  [hits=${hits.length}]',
+    );
   });
   print('\nMISS $miss / ${_queries.length}');
 }
