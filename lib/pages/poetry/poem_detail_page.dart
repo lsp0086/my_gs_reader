@@ -427,9 +427,28 @@ class _AnalysisSheetState extends State<_AnalysisSheet> {
                       ),
                     );
                   }
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
-                    child: _AnalysisText(text: snap.data!),
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+                          child: _AnalysisText(text: snap.data!),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: TextButton.icon(
+                          onPressed: () => setState(() => _future = widget.llm
+                              .explainPoem(widget.poem, forceRefresh: true)),
+                          icon: const Icon(Icons.refresh,
+                              size: 16, color: InkColors.inkSoft),
+                          label: const Text('重新解析',
+                              style: TextStyle(
+                                  fontSize: 12.5, color: InkColors.inkSoft)),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),

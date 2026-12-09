@@ -52,6 +52,10 @@ class LlmCache {
     return rows.isEmpty ? null : rows.first['content'] as String;
   }
 
+  void remove(String key) {
+    _db.execute('DELETE FROM llm_cache WHERE k = ?', [key]);
+  }
+
   void put(String key, String content) {
     _db.execute(
       'INSERT OR REPLACE INTO llm_cache(k, content, created_at) VALUES(?,?,?)',

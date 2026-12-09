@@ -26,14 +26,21 @@ class LlmService {
       '风格平实准确，不要使用 Markdown 标记符号：\n'
       '【注释】解释疑难字词与典故；\n'
       '【翻译】逐句白话翻译；\n'
-      '【赏析】简要点评意境与艺术手法。';
+      '【赏析】简要点评意境与艺术手法。\n'
+      '引用其他诗词时，统一使用「诗题-作者」格式（例如「静夜思-李白」「水调歌头·明月几时有-苏轼」），'
+      '不要写成书名号或仅写诗句，方便读者按此格式在应用内搜索原作。';
 
   /// 返回解析结果文本；配置缺失或请求失败抛 LlmException。
   /// 命中缓存直接返回，成功后写入缓存（失败不写入，重试仍会请求）。
-  Future<String> explainPoem(Poem poem) async {
+  /// [forceRefresh] 为 true 时跳过缓存查找并覆盖旧缓存，用于"重新解析"。
+  Future<String> explainPoem(Poem poem, {bool forceRefresh = false}) async {
     final cacheKey = LlmCache.keyOf(_settings, poem);
-    final cached = _cache.lookup(cacheKey);
-    if (cached != null) return cached;
+    if (forceRefresh) {
+      _cache.remove(cacheKey);
+    } else {
+      final cached = _cache.lookup(cacheKey);
+      if (cached != null) return cached;
+    }
     if (!_settings.apiConfigured) {
       throw LlmException('尚未配置 API，请到「设置 → API 接入」填写');
     }
@@ -121,6 +128,21 @@ class LlmService {
     }
     if (response.statusCode != 200) {
       throw LlmException('接口返回 ${response.statusCode}');
+    }
+    // 有些网关对错误路径也回 200（如首页/错误页），需校验 body 确为
+    // chat completion 结构，否则提示用户检查地址是否漏填 /v1。
+    try {
+      final j = json.decode(utf8.decode(response.bodyBytes));
+      final choices = j['choices'];
+      if (choices is! List || choices.isEmpty) {
+        throw LlmException(
+            '返回格式异常：非 chat/completions 响应，请检查 API 地址是否需以 /v1 结尾');
+      }
+    } on LlmException {
+      rethrow;
+    } catch (_) {
+      throw LlmException(
+          '返回体不是合法 JSON，请检查 API 地址是否需以 /v1 结尾');
     }
     final model = _settings.apiModel;
     return model.isEmpty ? '连接成功' : '连接成功（$model）';

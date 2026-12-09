@@ -94,6 +94,15 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
             controller: _urlCtrl,
             hint: 'https://api.example.com/v1',
           ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6, left: 2),
+            child: Text(
+              '多数服务地址需以 /v1 结尾（如 https://api.openai.com/v1）。'
+              '若测试连接成功但解析失败，通常是漏填了 /v1。',
+              style: TextStyle(
+                  fontSize: 11.5, color: InkColors.inkFaint, height: 1.6),
+            ),
+          ),
           const SizedBox(height: 18),
           InkField(
             label: 'API 密钥',
