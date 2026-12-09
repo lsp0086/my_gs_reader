@@ -2,7 +2,7 @@ name: gs_reader
 description: "古诗搜索阅读器 —— 固定 9:16 竖屏，简约水墨风。"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.7+7
 
 environment:
   sdk: ^3.10.7

@@ -76,7 +76,7 @@ class SettingsTab extends StatelessWidget {
           InkSettingsRow(
             leading: SvgPicture.asset('assets/gs_reader_icon.svg'),
             title: '古诗词典',
-            subtitle: 'v1.0.0 · 纸墨为怀，诗以载道',
+            subtitle: 'v1.0.7 · 纸墨为怀，诗以载道',
             showChevron: false,
           ),
           const Padding(
